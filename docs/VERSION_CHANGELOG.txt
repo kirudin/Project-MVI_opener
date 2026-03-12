@@ -1,0 +1,173 @@
+AFM Quick Viewer - Version Change Log
+Project: /Users/hwijewoo/Desktop/Project-MVI_opener
+Maintainer workspace timezone: local machine time (macOS)
+
+====================================================================
+[Version] v0.5.0
+[Status] Promotion after optimization pass
+[Date] 2026-03-05 (KST)
+[Pre-promotion backup]
+- backup_versions/v0.4.4_release_20260305_174549
+[Summary]
+- Promoted release to v0.5.0 after stability verification.
+- Optimized heatmap rendering by reusing a scratch offscreen canvas/context
+  instead of allocating a new canvas/context on each draw.
+- Optimized hyperspectral line extraction request flow by switching from
+  unbounded `Promise.all` fan-out to concurrency-limited batched loading.
+- Added additional bright UI palettes:
+  - Ivory, Paper White, Mist
+- Added plot background option:
+  - Transparent (true transparent canvas clear path)
+- Fixed Windows dropdown readability by enforcing select/option foreground and
+  background colors in windows_setup_v0.5.0 styles.
+
+[Changed files]
+- viewer_static/app.js
+- viewer_static/index.html
+- viewer_static/styles.css
+- windows_setup_v0.5.0/viewer_static/styles.css
+- viewer_server.py
+- README.md
+- docs/VERSION_CHANGELOG.txt
+
+[Verification checklist]
+- python3 -m py_compile viewer_server.py
+- python3 viewer_server.py --scan
+- Confirmed no startup crash and valid summary output in scan mode.
+
+====================================================================
+[Version] v0.4.3
+[Status] UI baseline update + runtime optimization
+[Date] 2026-03-05 (KST)
+[Backup]
+- backup_versions/v0.4.3_release_20260305_163917
+[Summary]
+- Changed Overview defaults to:
+  - Fwd enabled by default
+  - Flatten Topography enabled by default
+  - Full Contrast applied as initial default
+- Removed Point/Line mode buttons from hyperspectral header (point-click flow only).
+- Stabilized hyperspectral panel sizing to fixed dimensions to prevent layout drift.
+- Optimized hyperspectral resize handling by adding debounce (120 ms) to reduce repeated heavy redraw calls.
+- Removed obsolete unused hyperspectral line-mode state fields from frontend runtime state.
+
+[Changed files]
+- viewer_static/app.js
+- viewer_static/index.html
+- viewer_static/styles.css
+- viewer_server.py
+- README.md
+- docs/VERSION_CHANGELOG.txt
+
+[Verification checklist]
+- Open app and confirm Overview starts with Fwd + Flatten Topography checked.
+- Confirm initial Overview range is Full Contrast (0% - 100%).
+- Resize window continuously and verify hyperspectral panel redraw is stable and responsive.
+
+====================================================================
+[Version] v0.4.2
+[Status] Stability + startup optimization
+[Date] 2026-03-05
+[Summary]
+- Fixed startup crash when default dataset directory does not exist.
+- Added automatic dataset fallback selection at startup (first available candidate).
+- Added safe empty-summary response when dataset path is missing instead of server crash.
+- Limited run scanning to AFM files only (`.int` and valid `.txt`) and ignored app log artifacts.
+- Added `/favicon.ico` no-content response to remove browser 404 noise.
+
+[Changed files]
+- viewer_server.py
+- viewer_static/app.js
+- viewer_static/index.html
+- README.md
+- docs/VERSION_CHANGELOG.txt
+
+[Verification checklist]
+- python3 -m py_compile viewer_server.py
+- Launch server with missing default folder does not crash.
+- /api/summary returns valid JSON even when dataset path is invalid.
+
+====================================================================
+[Version] v0.4.1
+[Status] Current baseline in UI
+[Date] 2026-03-05
+[Summary]
+- Upgraded runtime/version labels to v0.4.1.
+- Unified all channel scaling to metadata-driven calibration:
+  real_value = raw * Scale + Offset, with PhysUnit applied.
+- Updated topography flatten strategy:
+  incomplete-scan detection considers row and column directions,
+  while flatten correction is applied in row direction.
+- Added display-only unit auto-step:
+  if range is below 1, promote unit by one SI step;
+  if range is 1000 or more, demote unit by one SI step.
+
+[Changed files]
+- viewer_server.py
+- viewer_static/app.js
+- viewer_static/index.html
+- README.md
+- docs/VERSION_CHANGELOG.txt
+
+[Verification checklist]
+- python3 -m py_compile viewer_server.py
+- Metadata-based scaling validated with 260303_PtSe2_sample1 run data.
+- Browser cache-busting query updated for app.js.
+
+====================================================================
+[Version] v0.4.0
+[Status] Current baseline in UI
+[Date] 2026-03-04
+[Summary]
+- Baseline version used for current viewer workflow and documentation.
+- Core UI/behavior expectations captured in docs/CODEX_HANDOVER.md.
+
+[Important behavior baseline]
+- Favorites toggle and favorite-first sorting are active.
+- Spectra processing order: Reference division -> SavGol -> Normalize.
+- Hyperspectral clicked-point marker workflow remains stable.
+
+[Primary runtime entry]
+- python3 viewer_server.py
+- http://127.0.0.1:8123
+
+====================================================================
+[Version] v0.4.0-docs-github-sync
+[Status] Documentation/operations update (no runtime feature change)
+[Date] 2026-03-05
+[Summary]
+- Added GitHub synchronization guide for beginner workflow.
+- Documented one-time setup, daily commit/push routine, and multi-machine clone/pull routine.
+- Added command semantics for fetch/pull/push.
+- Added authentication note: GitHub PAT required for HTTPS git push.
+
+[Changed files]
+- docs/CODEX_ENV_SETUP_MAC.md
+- docs/VERSION_CHANGELOG.txt (this file)
+
+[Operational notes]
+- Remote repository connected: https://github.com/kirudin/Project-MVI_opener.git
+- Main branch tracking configured: local main -> origin/main
+- Recommended: keep backup_versions excluded from Git tracking via .gitignore.
+
+[Verification checklist]
+- Git push completed to origin/main.
+- GitHub repository page confirms uploaded files.
+- Local workspace shows clean working tree after sync.
+
+====================================================================
+[Template for next entries]
+[Version] vX.Y.Z
+[Status] baseline | hotfix | docs-only | refactor
+[Date] YYYY-MM-DD
+[Summary]
+- Item 1
+- Item 2
+
+[Changed files]
+- path/file1
+- path/file2
+
+[Verification checklist]
+- Check 1
+- Check 2

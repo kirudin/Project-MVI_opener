@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+backup_versions/
+.venv/
+*.zip
+.afm_viewer_activity.json
+.afm_viewer_activity.json.tmp
