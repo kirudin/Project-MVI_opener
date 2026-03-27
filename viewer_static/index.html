@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AFM Quick Viewer</title>
-    <link rel="stylesheet" href="/styles.css?v=139" />
+    <link rel="stylesheet" href="/styles.css?v=141" />
   </head>
   <body>
     <div class="app-shell">
@@ -15,10 +15,10 @@
               <p class="eyebrow">AFM Navigator</p>
               <h1>Quick Viewer</h1>
               <p class="brand-signature">
-                <span class="brand-version">v0.6.6</span>
+                <span class="brand-version">v0.7.0</span>
                 <span class="brand-author">HJWoo</span>
                 <span class="brand-contact">hjwoo.aron@gmail.com</span>
-                <span class="brand-updated">Updated Mar 12, 2026</span>
+                <span class="brand-updated">Updated Mar 19, 2026</span>
               </p>
             </div>
             <button id="sidebar-toggle" class="icon-button" title="Collapse or expand Quick Viewer">+</button>
@@ -184,7 +184,7 @@
 
         <section class="shortcut-card">
           <p class="shortcut-title">Shortcuts</p>
-          <p class="shortcut-line"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> Tabs</p>
+          <p class="shortcut-line"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd> Tabs</p>
           <p class="shortcut-line"><kbd>A</kbd> Check All</p>
           <p class="shortcut-line"><kbd>F</kbd> Auto Fit</p>
           <p class="shortcut-line"><kbd>C</kbd> Auto Contrast</p>
@@ -226,6 +226,7 @@
             <span id="tab-row-note" class="tab-row-note muted hidden">Multi tags are workspace-only. Use Save Log to restore later.</span>
             <button id="add-run-to-multi-button" type="button" class="action-button compact-action tab-inline-action">Add to Multi</button>
             <button class="tab-button active" data-tab="overview">Overview</button>
+            <button class="tab-button" data-tab="gallery">Gallery Browser</button>
             <button class="tab-button" data-tab="multi">Multi</button>
             <button class="tab-button" data-tab="spectra">Spectra</button>
             <button class="tab-button" data-tab="hyper">Hyperspectral</button>
@@ -300,6 +301,29 @@
             </div>
             <p id="multi-summary" class="muted multi-summary-line">Add the current run to Multi.</p>
             <div id="multi-groups" class="multi-groups empty">No multi runs selected.</div>
+          </div>
+        </section>
+
+        <section id="tab-gallery" class="tab-panel">
+          <div class="panel gallery-browser-panel">
+            <div class="gallery-browser-head">
+              <div>
+                <h3>Gallery Browser</h3>
+                <p id="gallery-browser-summary" class="muted compact">
+                  All runs in the current folder with Topography, PiFM, and Phase previews.
+                </p>
+                <div class="gallery-browser-actions">
+                  <button id="gallery-auto-contrast" type="button" class="action-button compact-action">Auto Contrast</button>
+                  <button id="gallery-full-contrast" type="button" class="action-button compact-action">Full Contrast</button>
+                </div>
+              </div>
+              <div class="gallery-channel-controls">
+                <p class="gallery-channel-label">Preview Channels</p>
+                <div id="gallery-channel-selector" class="gallery-channel-selector" aria-label="Choose up to three preview channels"></div>
+                <p id="gallery-channel-help" class="muted compact">Choose up to 3 channels.</p>
+              </div>
+            </div>
+            <div id="gallery-browser-list" class="gallery-browser-list empty">No folder selected.</div>
           </div>
         </section>
 
@@ -712,6 +736,6 @@
       </article>
     </template>
 
-    <script src="/app.js?v=193"></script>
+    <script src="/app.js?v=195"></script>
   </body>
 </html>

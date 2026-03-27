@@ -3,6 +3,43 @@ Project: /Users/hwijewoo/Desktop/Project-MVI_opener
 Maintainer workspace timezone: local machine time (macOS)
 
 ====================================================================
+[Version] v0.7.0
+[Status] Gallery Browser release + targeted optimization
+[Date] 2026-03-19 (KST)
+[Pre-promotion backup]
+- backup_versions/v0.7.0_preopt_20260319_105430
+[Summary]
+- Promoted the current Gallery Browser build to v0.7.0.
+- Added folder-wide Gallery Browser browsing with:
+  - selectable preview channels (up to 3)
+  - inline favorite / multi / group / note editing
+  - gallery-wide auto contrast and full contrast actions
+- Improved Gallery Browser layout and bright-theme readability.
+- Ignored hidden dot-prefixed files during dataset scan and gallery channel selection.
+- Optimized gallery preview rendering by caching processed preview payloads per dataset/path
+  to avoid repeated preview processing across rerenders and auto-contrast passes.
+- Fixed Windows EXE startup for `AFMQuickViewerServer.exe` by restoring frozen-path handling.
+  When built with PyInstaller, the server must resolve `ROOT` from `sys.executable` so it can
+  still find adjacent `app_payload/` and `viewer_static/`.
+  Reminder for future builds: if `viewer_server.py` changes, rebuild `AFMQuickViewerServer.exe`.
+
+[Changed files]
+- viewer_static/app.js
+- viewer_static/index.html
+- viewer_static/styles.css
+- viewer_server.py
+- README.md
+- docs/VERSION_CHANGELOG.txt
+- mac_setup_v0.7.0/*
+- windows_setup_v0.7.0/*
+
+[Verification checklist]
+- python3 -m py_compile viewer_server.py
+- python3 viewer_server.py --scan
+- Confirm Gallery Browser opens, channel selection updates, and auto/full contrast work.
+- Confirm dot-prefixed files are excluded after server restart.
+
+====================================================================
 [Version] v0.5.0
 [Status] Promotion after optimization pass
 [Date] 2026-03-05 (KST)

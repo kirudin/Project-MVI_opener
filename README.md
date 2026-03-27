@@ -2,7 +2,7 @@
 
 `AFM Quick Viewer` is a lightweight local web viewer for quickly checking AFM, PiFM, spectra, and hyperspectral datasets without turning the workflow into a full analysis suite.
 
-Current release: `v0.5.2`
+Current release: `v0.7.0`
 
 ## Release Update Rule
 
@@ -13,13 +13,13 @@ When the version changes, update these files together in the same work session:
 3. `viewer_static/index.html` (UI `brand-version` text)
 4. `viewer_server.py` (`server_version`)
 5. Windows package folder version files:
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.5.0/VERSION.txt`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.5.0/viewer_static/index.html`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.5.0/viewer_server.py`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0/VERSION.txt`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0/viewer_static/index.html`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0/viewer_server.py`
 6. macOS package folder version files:
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.5.0/VERSION.txt`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.5.0/viewer_static/index.html`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.5.0/viewer_server.py`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0/VERSION.txt`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0/viewer_static/index.html`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0/viewer_server.py`
 
 ## Purpose
 
@@ -32,6 +32,8 @@ When the version changes, update these files together in the same work session:
 - Dataset folder picker (`Browse Folder`) with recent-folder memory
 - Run search, favorite toggle, and favorite-first sorting
 - Overview tab for AFM image channels with quick contrast controls
+- Gallery Browser tab for full-folder run browsing with multi-channel previews,
+  inline grouping/favorite note actions, and gallery-wide contrast controls
 - Spectra tab with:
   - multi-select overlay
   - signal selection
@@ -89,13 +91,13 @@ python3 viewer_server.py --scan
 
 If you want to use this project on Windows with Python installed, use the standalone Windows package in:
 
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.5.0`
+- `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0`
 
 Recommended steps on Windows:
 
 1. Install Python 3
-2. Copy only the `windows_setup_v0.5.0` folder to the Windows machine
-3. Open `windows_setup_v0.5.0`
+2. Copy only the `windows_setup_v0.7.0` folder to the Windows machine
+3. Open `windows_setup_v0.7.0`
 4. Run:
 
 ```bat
@@ -110,7 +112,7 @@ py launch_windows.py
 
 The launcher starts the local viewer server and opens the browser automatically.
 
-`windows_setup_v0.5.0` already contains:
+`windows_setup_v0.7.0` already contains:
 
 - `viewer_server.py`
 - `viewer_static/`
@@ -125,7 +127,7 @@ When the project version is bumped, rename this Windows package folder to match 
 
 If you want a standalone macOS folder that can be copied by itself, use:
 
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.5.0`
+- `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0`
 
 Inside that folder:
 
@@ -146,7 +148,7 @@ chmod +x build_mac_app.sh
 
 Then double-click `AFM Quick Viewer.app`.
 
-The `mac_setup_v0.5.0` folder already includes:
+The `mac_setup_v0.7.0` folder already includes:
 
 - `viewer_server.py`
 - `viewer_static/`
@@ -172,11 +174,12 @@ To publish the mac patch asset in a new release:
 1. Launch the server.
 2. Open the viewer in the browser.
 3. Click `Browse Folder` to choose a dataset directory.
-4. Select a run from the left navigator.
+4. Select a run from the left navigator or use `Gallery Browser` to scan the full folder.
 5. Use:
-   - `Overview` for image inspection
-   - `Spectra` for multi-trace comparison
-   - `Hyperspectral` for slice browsing and clicked-pixel traces
+  - `Overview` for image inspection
+  - `Gallery Browser` for folder-wide run browsing
+  - `Spectra` for multi-trace comparison
+  - `Hyperspectral` for slice browsing and clicked-pixel traces
 
 ## Overview Tab
 
@@ -211,7 +214,7 @@ To publish the mac patch asset in a new release:
 
 ## Keyboard Shortcuts
 
-- `1` / `2` / `3`: switch to Overview / Spectra / Hyperspectral
+- `1` / `2` / `3` / `4` / `5`: switch to Overview / Gallery Browser / Multi / Spectra / Hyperspectral
 - `A`: `Check All / Uncheck All` in Spectra
 - `F`: `Auto Fit` for the active spectrum-style plot
 - `C`: `Auto Contrast` for the current tab

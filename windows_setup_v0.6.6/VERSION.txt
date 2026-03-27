@@ -1,2 +1,0 @@
-AFM Quick Viewer Windows Package Version: v0.6.6
-Updated: 2026-03-12

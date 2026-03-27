@@ -20,7 +20,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parent
+BASE_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+PAYLOAD_ROOT = BASE_ROOT / "app_payload"
+ROOT = PAYLOAD_ROOT if PAYLOAD_ROOT.exists() else BASE_ROOT
 DEFAULT_DATA_DIR = ROOT / "260220_PtSe2"
 STATIC_DIR = ROOT / "viewer_static"
 RUN_ID_RE = re.compile(r"^(PtSe\d+)")
@@ -82,6 +84,8 @@ def metadata_run_ids() -> tuple[str, ...]:
         return tuple()
     run_ids: list[str] = []
     for path in sorted(DATA_DIR.glob("*.txt")):
+        if path.name.startswith("."):
+            continue
         if is_wavelength_list(path.name):
             continue
         try:
@@ -1138,6 +1142,8 @@ def build_run_summary() -> dict:
             continue
 
         name = path.name
+        if name.startswith("."):
+            continue
         if name.endswith(".cache.bmp") or name.endswith(".datasw"):
             continue
         if is_metadata_text(path):
@@ -1269,7 +1275,7 @@ def resolve_dataset_path(query: str | None) -> Path:
 
 
 class ViewerHandler(BaseHTTPRequestHandler):
-    server_version = "AFMQuickViewer/0.6.6"
+    server_version = "AFMQuickViewer/0.7.0"
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)

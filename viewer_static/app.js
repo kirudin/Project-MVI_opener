@@ -6,7 +6,12 @@ const state = {
   multiSummaries: {},
   selectedMultiRepresentativeChannel: "",
   multiAutoContrastEnabled: false,
+  galleryAutoContrastEnabled: false,
   multiPanelRequestToken: 0,
+  galleryPanelRequestToken: 0,
+  gallerySelectedChannels: ["Topography", "PiFM", "Phase"],
+  galleryContrastRange: { low: 0, high: 100 },
+  galleryPreviewCache: new Map(),
   viewRenderToken: 0,
   selectedSpectra: new Set(),
   selectedSpectraOrder: [],
@@ -115,6 +120,7 @@ const state = {
 
 const RECENT_RUN_LIMIT = 6;
 const MULTI_RUN_LIMIT = 96;
+const GALLERY_CHANNEL_LIMIT = 3;
 const ACTIVITY_PREVIEW_LIMIT = 2;
 const TEXT_CACHE_LIMIT = 96;
 const INT_CACHE_LIMIT = 96;
@@ -183,10 +189,17 @@ const els = {
   tabButtons: Array.from(document.querySelectorAll(".tab-button")),
   tabPanels: {
     overview: document.getElementById("tab-overview"),
+    gallery: document.getElementById("tab-gallery"),
     multi: document.getElementById("tab-multi"),
     spectra: document.getElementById("tab-spectra"),
     hyper: document.getElementById("tab-hyper"),
   },
+  galleryBrowserSummary: document.getElementById("gallery-browser-summary"),
+  galleryBrowserList: document.getElementById("gallery-browser-list"),
+  galleryChannelSelector: document.getElementById("gallery-channel-selector"),
+  galleryChannelHelp: document.getElementById("gallery-channel-help"),
+  galleryAutoContrast: document.getElementById("gallery-auto-contrast"),
+  galleryFullContrast: document.getElementById("gallery-full-contrast"),
   multiSummary: document.getElementById("multi-summary"),
   multiGroups: document.getElementById("multi-groups"),
   multiChannelSelect: document.getElementById("multi-channel-select"),
@@ -964,6 +977,21 @@ function getRunNoteText(run) {
   return String(run.note || "");
 }
 
+function editRunNote(run, afterEdit = null) {
+  if (!run) return;
+  const current = getRunNoteText(run);
+  const edited = window.prompt("Edit note", current);
+  if (edited === null) return;
+  setRunScopedValue(state.runNotes, run.id, String(edited).trim(), state.summary?.dataset_dir || "");
+  saveRunNotes();
+  void addPersistentEvent("edit_run_note", run.id, { text: getRunNoteText(run) || "(empty)" });
+  if (typeof afterEdit === "function") {
+    afterEdit();
+    return;
+  }
+  renderAll();
+}
+
 function normalizeDatasetPath(path) {
   const raw = String(path || "").trim();
   if (!raw) return "";
@@ -1188,7 +1216,7 @@ async function removeDatasetFromWorkspace(path) {
   renderFolderManager();
   renderMultiDatasets();
   updateMultiRunButton();
-  renderRunList();
+  refreshRunBrowserViews();
   if (state.selectedTab === "multi") {
     await renderMultiPanel();
   }
@@ -1466,6 +1494,10 @@ function buildSessionStatePayload() {
     selectedMarkerImagePath: state.selectedMarkerImagePath,
     multiRunEntries: state.multiRunEntries.slice(0, MULTI_RUN_LIMIT),
     multiRepresentativeChannel: state.selectedMultiRepresentativeChannel,
+    gallerySelectedChannels: state.gallerySelectedChannels.slice(0, GALLERY_CHANNEL_LIMIT),
+    galleryAutoContrastEnabled: !!state.galleryAutoContrastEnabled,
+    galleryContrastLow: state.galleryContrastRange?.low ?? 0,
+    galleryContrastHigh: state.galleryContrastRange?.high ?? 100,
   };
 }
 
@@ -1510,6 +1542,11 @@ function applySessionState(session) {
   if (typeof session.multiRepresentativeChannel === "string") {
     state.selectedMultiRepresentativeChannel = session.multiRepresentativeChannel;
   }
+  if (Array.isArray(session.gallerySelectedChannels)) {
+    state.gallerySelectedChannels = session.gallerySelectedChannels.map((value) => String(value || "").trim()).filter(Boolean).slice(0, GALLERY_CHANNEL_LIMIT);
+  }
+  state.galleryAutoContrastEnabled = !!session.galleryAutoContrastEnabled;
+  state.galleryContrastRange = clampColorRange(session.galleryContrastLow ?? 0, session.galleryContrastHigh ?? 100);
   if (Array.isArray(session.visibleDirections) && session.visibleDirections.length) {
     state.visibleDirections = new Set(session.visibleDirections);
     els.showFwd.checked = state.visibleDirections.has("Fwd");
@@ -2062,7 +2099,7 @@ function sanitizeDownloadPart(value, fallback = "viewer") {
 function buildViewerLogPayload() {
   return {
     format: "afm-quick-viewer-log",
-    version: "0.6.6",
+    version: "0.7.0",
     exported_at: new Date().toISOString(),
     dataset_dir: state.summary?.dataset_dir || "",
     selected_dataset_dirs: state.recentDatasets.slice(),
@@ -2371,6 +2408,10 @@ function isPiFM(item) {
   return (item.display_name || item.name || "").toLowerCase().startsWith("pifm");
 }
 
+function isPhase(item) {
+  return (item.display_name || item.name || "").toLowerCase().startsWith("phase");
+}
+
 function isPowerSpectrumRecord(item) {
   const name = (item?.name || item?.display_name || "").toLowerCase();
   return name.includes("powerspectrum");
@@ -2380,10 +2421,17 @@ function getImageChannelLabel(item) {
   return String(item?.display_name || item?.name || "").trim();
 }
 
+function isHiddenArtifactItem(item) {
+  const name = String(item?.name || "").trim();
+  const label = getImageChannelLabel(item);
+  return name.startsWith(".") || label.startsWith(".");
+}
+
 function getRepresentativeImageCandidates(run) {
   const combined = [...(run?.primary_images || []), ...(run?.hidden_images || [])];
   const seen = new Set();
   return combined.filter((item) => {
+    if (isHiddenArtifactItem(item)) return false;
     const label = getImageChannelLabel(item);
     if (!label || seen.has(label)) return false;
     seen.add(label);
@@ -2403,6 +2451,168 @@ function getRepresentativeImageForRun(run, preferredChannel = "") {
   const pifmCandidate = candidates.find((item) => isPiFM(item));
   if (pifmCandidate) return pifmCandidate;
   return getVisibleMainImages(run)[0] || run?.primary_images?.[0] || run?.hidden_images?.[0] || candidates[0] || null;
+}
+
+function getGalleryChannelKey(label) {
+  return String(label || "").trim();
+}
+
+function getGalleryPreviewCacheKey(item, datasetDir = "") {
+  return `${normalizeDatasetPath(datasetDir || state.summary?.dataset_dir || "")}::${String(item?.path || "").trim()}`;
+}
+
+async function getGalleryProcessedPreview(item, datasetDir = "") {
+  const cacheKey = getGalleryPreviewCacheKey(item, datasetDir);
+  const cached = state.galleryPreviewCache.get(cacheKey);
+  if (cached) return cached;
+  const preview = await getIntPreview(item.path, datasetDir);
+  const processed = processPreviewValues(item, preview);
+  const size = computeDisplayBox(item, {
+    maxWidth: 180,
+    maxHeight: 132,
+    minWidth: 92,
+    minHeight: 92,
+  });
+  const result = { processed, width: size.width, height: size.height };
+  state.galleryPreviewCache.set(cacheKey, result);
+  return result;
+}
+
+function getGalleryAvailableChannels() {
+  const channelSet = new Set();
+  for (const run of state.summary?.runs || []) {
+    for (const item of getRepresentativeImageCandidates(run)) {
+      const key = getGalleryChannelKey(getImageChannelLabel(item));
+      if (key) channelSet.add(key);
+    }
+  }
+  const channels = [...channelSet];
+  channels.sort((a, b) => {
+    const priorityOf = (value) => {
+      const lowered = value.toLowerCase();
+      if (lowered.startsWith("topography")) return 0;
+      if (lowered.startsWith("pifm")) return 1;
+      if (lowered.startsWith("phase")) return 2;
+      return 100;
+    };
+    const directionOf = (value) => {
+      if (value.includes("Fwd")) return 0;
+      if (value.includes("Bwd")) return 1;
+      return 2;
+    };
+    const rankA = priorityOf(a);
+    const rankB = priorityOf(b);
+    if (rankA !== rankB) return rankA - rankB;
+    const dirA = directionOf(a);
+    const dirB = directionOf(b);
+    if (dirA !== dirB) return dirA - dirB;
+    return a.localeCompare(b);
+  });
+  return channels;
+}
+
+function getDefaultGalleryChannels(availableChannels = []) {
+  const defaults = [];
+  ["topography", "pifm", "phase"].forEach((prefix) => {
+    const match = availableChannels.find((channel) => channel.toLowerCase().startsWith(prefix));
+    if (match && !defaults.includes(match)) {
+      defaults.push(match);
+    }
+  });
+  availableChannels.forEach((channel) => {
+    if (defaults.length >= GALLERY_CHANNEL_LIMIT) return;
+    if (!defaults.includes(channel)) defaults.push(channel);
+  });
+  return defaults.slice(0, GALLERY_CHANNEL_LIMIT);
+}
+
+function syncGallerySelectedChannels(availableChannels = getGalleryAvailableChannels()) {
+  const desiredCount = Math.min(
+    GALLERY_CHANNEL_LIMIT,
+    availableChannels.length,
+    Math.max(1, state.gallerySelectedChannels.length || GALLERY_CHANNEL_LIMIT)
+  );
+  let selected = state.gallerySelectedChannels.filter((channel) => availableChannels.includes(channel)).slice(0, GALLERY_CHANNEL_LIMIT);
+  if (!selected.length) {
+    selected = getDefaultGalleryChannels(availableChannels);
+  }
+  availableChannels.forEach((channel) => {
+    if (selected.length >= desiredCount) return;
+    if (!selected.includes(channel)) selected.push(channel);
+  });
+  state.gallerySelectedChannels = selected.slice(0, GALLERY_CHANNEL_LIMIT);
+  return state.gallerySelectedChannels;
+}
+
+function getCurrentRunQuery() {
+  return String(els.runSearch?.value || "")
+    .trim()
+    .toLowerCase();
+}
+
+function getFilteredRuns() {
+  const query = getCurrentRunQuery();
+  const sourceRuns = Array.isArray(state.summary?.runs) ? state.summary.runs : [];
+  let runs = sourceRuns.filter((run) => run.id.toLowerCase().includes(query));
+  if (state.activeGroupFilter != null) {
+    runs = runs.filter((run) => runHasGroup(run.id, state.activeGroupFilter));
+  }
+  if (state.activeMultiFilter) {
+    const datasetDir = state.summary?.dataset_dir || "";
+    runs = runs.filter((run) => isMultiRunSelected(datasetDir, run.id));
+  }
+  if (state.favoriteSort) {
+    runs = runs.slice().sort((a, b) => {
+      const aFav = isFavoriteRun(a.id) ? 1 : 0;
+      const bFav = isFavoriteRun(b.id) ? 1 : 0;
+      if (aFav !== bFav) return bFav - aFav;
+      return a.id.localeCompare(b.id);
+    });
+  }
+  return runs;
+}
+
+function refreshRunBrowserViews({ scrollToTop = false } = {}) {
+  renderRunList({ scrollToTop });
+  if (state.selectedTab === "gallery") {
+    void renderGalleryBrowserPanel({ scrollToTop });
+  }
+}
+
+function getGalleryPreviewSlots(run) {
+  const candidates = [...(run?.primary_images || []), ...(run?.hidden_images || [])];
+  const selectedChannels = syncGallerySelectedChannels();
+  return selectedChannels.map((channel) => {
+    const exactMatches = candidates.filter((item) => getGalleryChannelKey(getImageChannelLabel(item)) === channel);
+    exactMatches.sort((a, b) => {
+      const directionRank = (value) => {
+        if (value?.direction === "Fwd") return 0;
+        if (value?.direction === "Bwd") return 1;
+        return 2;
+      };
+      const byDirection = directionRank(a) - directionRank(b);
+      if (byDirection !== 0) return byDirection;
+      return String(a?.name || "").localeCompare(String(b?.name || ""));
+    });
+    return {
+      channel,
+      item: exactMatches[0] || null,
+    };
+  });
+}
+
+function buildGallerySummaryText(runCount) {
+  if (!state.summary?.dataset_dir) {
+    return "No folder selected.";
+  }
+  const datasetLabel = getDatasetLabel(state.summary.dataset_dir);
+  const filterBits = [];
+  if (getCurrentRunQuery()) filterBits.push(`Search "${els.runSearch.value.trim()}"`);
+  if (state.favoriteSort) filterBits.push("Favorites first");
+  if (state.activeGroupFilter != null) filterBits.push(`Group ${state.activeGroupFilter}`);
+  if (state.activeMultiFilter) filterBits.push("Multi only");
+  const suffix = filterBits.length ? ` • ${filterBits.join(" • ")}` : "";
+  return `${datasetLabel} • ${runCount} runs visible • ${syncGallerySelectedChannels().length} preview channels${suffix}`;
 }
 
 function getCompactSpectrumLabel(name) {
@@ -2985,6 +3195,13 @@ function getRenderedMultiProcessedItems() {
     .filter(Boolean);
 }
 
+function getRenderedGalleryProcessedItems() {
+  if (!els.galleryBrowserList) return [];
+  return Array.from(els.galleryBrowserList.querySelectorAll(".gallery-preview-slot"))
+    .map((slot) => slot.__galleryRenderContext?.processed || null)
+    .filter(Boolean);
+}
+
 async function refreshOverviewAutoContrast(run) {
   if (!state.overviewAutoContrastEnabled || !run) return;
   const image = getVisibleMainImages(run)[0];
@@ -3026,11 +3243,44 @@ async function refreshMultiAutoContrast(resolvedEntries = null) {
   return auto;
 }
 
+async function refreshGalleryAutoContrast(runs = null, datasetDir = state.summary?.dataset_dir || "") {
+  if (!state.galleryAutoContrastEnabled) return getGalleryRange();
+  const renderedProcessed = getRenderedGalleryProcessedItems();
+  if (renderedProcessed.length) {
+    const auto = contrastFromProcessedCollection(renderedProcessed);
+    state.galleryContrastRange = auto;
+    return auto;
+  }
+  const sourceRuns = Array.isArray(runs) ? runs : getFilteredRuns();
+  const processedItems = [];
+  for (const run of sourceRuns) {
+    const previewSlots = getGalleryPreviewSlots(run);
+    for (const slot of previewSlots) {
+      if (!slot?.item) continue;
+      const cached = await getGalleryProcessedPreview(slot.item, datasetDir);
+      processedItems.push(cached.processed);
+    }
+  }
+  const auto = contrastFromProcessedCollection(processedItems);
+  state.galleryContrastRange = auto;
+  return auto;
+}
+
 function refreshVisibleMultiCardContrast() {
   if (!els.multiGroups) return;
   const range = getMultiRange();
   Array.from(els.multiGroups.querySelectorAll(".multi-image-card")).forEach((card) => {
     const context = card.__multiRenderContext;
+    if (!context?.canvas || !context?.processed) return;
+    renderHeatmapToCanvas(context.canvas, context.processed, context.width, context.height, range.low, range.high);
+  });
+}
+
+function refreshVisibleGalleryCardContrast() {
+  if (!els.galleryBrowserList) return;
+  const range = getGalleryRange();
+  Array.from(els.galleryBrowserList.querySelectorAll(".gallery-preview-slot")).forEach((slot) => {
+    const context = slot.__galleryRenderContext;
     if (!context?.canvas || !context?.processed) return;
     renderHeatmapToCanvas(context.canvas, context.processed, context.width, context.height, range.low, range.high);
   });
@@ -3253,17 +3503,33 @@ function drawHeatmapField(ctx, geometry, xEdges, yEdges, zRows, zMin, zRange, re
   ctx.restore();
 }
 
-function setTab(tabName) {
-  state.selectedTab = tabName;
-  els.heroMain.classList.toggle("hidden", tabName === "multi");
+function updateTabChrome(tabName) {
+  const browserTab = tabName === "multi" || tabName === "gallery";
+  els.heroMain.classList.toggle("hidden", browserTab);
   if (els.tabRow) {
-    els.tabRow.classList.toggle("tab-row-right", tabName === "multi");
+    els.tabRow.classList.toggle("tab-row-right", browserTab);
   }
   if (els.tabRowTitle) {
-    els.tabRowTitle.classList.toggle("hidden", tabName !== "multi");
+    if (tabName === "multi") {
+      els.tabRowTitle.textContent = "Multi Run Browser";
+      els.tabRowTitle.classList.remove("hidden");
+    } else if (tabName === "gallery") {
+      els.tabRowTitle.textContent = "Gallery Browser";
+      els.tabRowTitle.classList.remove("hidden");
+    } else {
+      els.tabRowTitle.classList.add("hidden");
+    }
   }
   if (els.tabRowNote) {
-    els.tabRowNote.classList.toggle("hidden", tabName !== "multi");
+    if (tabName === "multi") {
+      els.tabRowNote.textContent = "Multi tags are workspace-only. Use Save Log to restore later.";
+      els.tabRowNote.classList.remove("hidden");
+    } else if (tabName === "gallery") {
+      els.tabRowNote.textContent = "Shows every run in the current folder. Click any card to open that run in Overview.";
+      els.tabRowNote.classList.remove("hidden");
+    } else {
+      els.tabRowNote.classList.add("hidden");
+    }
   }
   for (const button of els.tabButtons) {
     button.classList.toggle("active", button.dataset.tab === tabName);
@@ -3271,7 +3537,19 @@ function setTab(tabName) {
   for (const [key, panel] of Object.entries(els.tabPanels)) {
     panel.classList.toggle("active", key === tabName);
   }
+}
+
+function setTab(tabName) {
+  state.selectedTab = tabName;
+  updateTabChrome(tabName);
   saveSessionState();
+  if (tabName === "gallery") {
+    requestAnimationFrame(() => {
+      if (state.selectedTab !== "gallery") return;
+      void renderGalleryBrowserPanel();
+    });
+    return;
+  }
   if (tabName === "multi") {
     requestAnimationFrame(() => {
       if (state.selectedTab !== "multi") return;
@@ -3292,6 +3570,10 @@ function setTab(tabName) {
 
 async function renderActiveTab(run, renderToken = state.viewRenderToken) {
   if (renderToken !== state.viewRenderToken) return;
+  if (state.selectedTab === "gallery") {
+    await renderGalleryBrowserPanel();
+    return;
+  }
   if (state.selectedTab === "multi") {
     await renderMultiPanel();
     return;
@@ -3311,29 +3593,13 @@ async function renderActiveTab(run, renderToken = state.viewRenderToken) {
 }
 
 function renderRunList({ scrollToTop = false } = {}) {
-  const query = els.runSearch.value.trim().toLowerCase();
   els.runList.innerHTML = "";
   if (!state.summary?.runs?.length) {
     els.favoriteSortButton.textContent = state.favoriteSort ? "Favorites First" : "Default Sort";
     updateGroupFilterButtons();
     return;
   }
-  let runs = state.summary.runs.filter((run) => run.id.toLowerCase().includes(query));
-  if (state.activeGroupFilter != null) {
-    runs = runs.filter((run) => runHasGroup(run.id, state.activeGroupFilter));
-  }
-  if (state.activeMultiFilter) {
-    const datasetDir = state.summary?.dataset_dir || "";
-    runs = runs.filter((run) => isMultiRunSelected(datasetDir, run.id));
-  }
-  if (state.favoriteSort) {
-    runs.sort((a, b) => {
-      const aFav = isFavoriteRun(a.id) ? 1 : 0;
-      const bFav = isFavoriteRun(b.id) ? 1 : 0;
-      if (aFav !== bFav) return bFav - aFav;
-      return a.id.localeCompare(b.id);
-    });
-  }
+  const runs = getFilteredRuns();
   els.favoriteSortButton.textContent = state.favoriteSort ? "Favorites First" : "Default Sort";
   updateGroupFilterButtons();
 
@@ -3367,7 +3633,7 @@ function renderRunList({ scrollToTop = false } = {}) {
         if (run.id === state.selectedRunId && els.favoriteBadge) {
           els.favoriteBadge.classList.toggle("hidden", !isFavoriteRun(run.id));
         }
-        renderRunList();
+        refreshRunBrowserViews();
       });
     }
     const multiIndicator = button.querySelector(".multi-indicator");
@@ -3384,7 +3650,7 @@ function renderRunList({ scrollToTop = false } = {}) {
         }
         renderMultiDatasets();
         updateMultiRunButton();
-        renderRunList();
+        refreshRunBrowserViews();
         saveSessionState();
         if (state.selectedTab === "multi") {
           await renderMultiPanel();
@@ -3404,12 +3670,14 @@ function renderRunList({ scrollToTop = false } = {}) {
 function getVisibleMainImages(run) {
   const combined = [...run.primary_images];
   for (const item of run.hidden_images) {
+    if (isHiddenArtifactItem(item)) continue;
     if (state.promotedChannels.has(item.display_name)) {
       combined.push(item);
     }
   }
   const seen = new Set();
   return combined.filter((item) => {
+    if (isHiddenArtifactItem(item)) return false;
     const key = item.path;
     if (seen.has(key)) return false;
     seen.add(key);
@@ -3460,13 +3728,7 @@ function selectRun(runId) {
     state.hyperImageSelection = null;
     state.hyperAutoSelectPeakSlice = true;
   }
-  els.heroMain.classList.toggle("hidden", targetTab === "multi");
-  for (const button of els.tabButtons) {
-    button.classList.toggle("active", button.dataset.tab === targetTab);
-  }
-  for (const [key, panel] of Object.entries(els.tabPanels)) {
-    panel.classList.toggle("active", key === targetTab);
-  }
+  updateTabChrome(targetTab);
   snapshotCurrentRunSelections();
   saveSessionState();
   void addPersistentEvent("select_run", runId, { text: "selected" });
@@ -4114,6 +4376,10 @@ function getOverviewRange() {
   return clampColorRange(els.overviewLow.value, els.overviewHigh.value);
 }
 
+function getGalleryRange() {
+  return clampColorRange(state.galleryContrastRange?.low ?? 0, state.galleryContrastRange?.high ?? 100);
+}
+
 function getMultiRange() {
   return clampColorRange(els.multiLow.value, els.multiHigh.value);
 }
@@ -4366,7 +4632,7 @@ async function renderOverview(run, renderToken = state.viewRenderToken) {
     els.hiddenImages.innerHTML = `<p class="muted compact">No hidden channels.</p>`;
   } else {
     els.hiddenImages.innerHTML = "";
-    for (const item of run.hidden_images) {
+    for (const item of run.hidden_images.filter((entry) => !isHiddenArtifactItem(entry))) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "pill pill-button";
@@ -4385,6 +4651,285 @@ async function renderOverview(run, renderToken = state.viewRenderToken) {
       });
       els.hiddenImages.appendChild(button);
     }
+  }
+}
+
+function createGalleryMetaCell(label, value) {
+  const cell = document.createElement("div");
+  cell.className = "gallery-meta-cell";
+  const labelEl = document.createElement("p");
+  labelEl.className = "gallery-meta-label";
+  labelEl.textContent = label;
+  const valueEl = document.createElement("p");
+  valueEl.className = "gallery-meta-value";
+  valueEl.textContent = value;
+  cell.append(labelEl, valueEl);
+  return cell;
+}
+
+function renderGalleryChannelSelector() {
+  if (!els.galleryChannelSelector || !els.galleryChannelHelp) return;
+  const availableChannels = getGalleryAvailableChannels();
+  const selectedChannels = syncGallerySelectedChannels(availableChannels);
+  els.galleryChannelSelector.innerHTML = "";
+  if (!availableChannels.length) {
+    els.galleryChannelHelp.textContent = "No image channels found in the current folder.";
+    return;
+  }
+  els.galleryChannelHelp.textContent = `${selectedChannels.length}/${GALLERY_CHANNEL_LIMIT} selected`;
+  availableChannels.forEach((channel) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pill pill-button gallery-channel-pill";
+    const active = selectedChannels.includes(channel);
+    button.classList.toggle("active", active);
+    button.disabled = !active && selectedChannels.length >= GALLERY_CHANNEL_LIMIT;
+    button.textContent = channel;
+    button.addEventListener("click", () => {
+      const current = syncGallerySelectedChannels(availableChannels).slice();
+      if (current.includes(channel)) {
+        if (current.length === 1) return;
+        state.gallerySelectedChannels = current.filter((value) => value !== channel);
+      } else {
+        if (current.length >= GALLERY_CHANNEL_LIMIT) return;
+        state.gallerySelectedChannels = [...current, channel];
+      }
+      void renderGalleryBrowserPanel();
+    });
+    els.galleryChannelSelector.appendChild(button);
+  });
+}
+
+async function populateGalleryPreviewSlot(slotStage, slot, datasetDir = "") {
+  const media = slotStage.querySelector(".preview-media");
+  if (!media) return;
+  media.innerHTML = "";
+  slotStage.title = slot.channel || "";
+  if (!slot.item) {
+    const empty = document.createElement("div");
+    empty.className = "gallery-preview-empty";
+    empty.textContent = "No preview";
+    media.appendChild(empty);
+    return;
+  }
+  const canvas = document.createElement("canvas");
+  media.appendChild(canvas);
+  try {
+    const { processed, width, height } = await getGalleryProcessedPreview(slot.item, datasetDir);
+    const range = getGalleryRange();
+    renderHeatmapToCanvas(canvas, processed, width, height, range.low, range.high);
+    slotStage.__galleryRenderContext = { canvas, processed, width, height };
+  } catch (error) {
+    console.warn("Failed to render gallery preview", slot.item?.path, error);
+    media.innerHTML = "";
+    const fallback = document.createElement("div");
+    fallback.className = "gallery-preview-empty";
+    fallback.textContent = "Preview failed";
+    media.appendChild(fallback);
+  }
+}
+
+function openGalleryRun(runId) {
+  state.selectedTab = "overview";
+  selectRun(runId);
+}
+
+async function buildGalleryRunCard(run, datasetDir = "") {
+  const card = document.createElement("article");
+  card.className = "panel gallery-run-card interactive-card";
+  if (run.id === state.selectedRunId) {
+    card.classList.add("active");
+  }
+
+  const previewColumn = document.createElement("div");
+  previewColumn.className = "gallery-preview-column";
+  const titleBlock = document.createElement("div");
+  titleBlock.className = "gallery-title-block";
+  const titleRow = document.createElement("div");
+  titleRow.className = "gallery-title-row";
+  const title = document.createElement("h3");
+  title.className = "gallery-run-title";
+  title.textContent = run.id;
+  const recorded = document.createElement("p");
+  recorded.className = "gallery-run-time muted";
+  recorded.textContent = run.recorded_at || "-";
+  titleRow.append(title, recorded);
+  titleBlock.append(titleRow);
+
+  const previewStrip = document.createElement("div");
+  previewStrip.className = "gallery-preview-strip";
+  const previewSlots = getGalleryPreviewSlots(run);
+  previewStrip.style.setProperty("--gallery-preview-count", String(Math.max(1, previewSlots.length)));
+  previewSlots.forEach((slot) => {
+    const slotEl = document.createElement("div");
+    slotEl.className = "gallery-preview-slot";
+    slotEl.innerHTML = `
+      <div class="preview-stage">
+        <div class="preview-media"></div>
+      </div>
+    `;
+    previewStrip.appendChild(slotEl);
+  });
+  previewColumn.append(titleBlock, previewStrip);
+
+  const meta = document.createElement("div");
+  meta.className = "gallery-run-meta";
+  const scan = run.scan || {};
+  const scanText = (scan.x_range || scan.y_range)
+    ? `Scan ${formatNumber(scan.x_range, 2)} ${scan.x_unit || ""} x ${formatNumber(scan.y_range, 2)} ${scan.y_unit || ""}`.replace(/\s+/g, " ").trim()
+    : "Not available";
+  const pixelText = scan.x_pixel && scan.y_pixel ? `${scan.x_pixel} x ${scan.y_pixel}` : "Not available";
+  const filesText = `${run.image_count} images • ${run.spectrum_count} spectra • ${run.hyperspectral_count} hyper`;
+  const laserText = scan.laser_wavenumber_cm1 ? `${formatNumber(scan.laser_wavenumber_cm1, 1)} cm-1` : "Not available";
+  const primaryColumn = document.createElement("div");
+  primaryColumn.className = "gallery-meta-column";
+  primaryColumn.append(
+    createGalleryMetaCell("Pixels", pixelText),
+    createGalleryMetaCell("Laser", laserText),
+    createGalleryMetaCell("Scan", scanText)
+  );
+  const secondaryColumn = document.createElement("div");
+  secondaryColumn.className = "gallery-meta-column";
+  secondaryColumn.append(
+    createGalleryMetaCell("Files", filesText),
+    createGalleryMetaCell("Folder", getDatasetLabel(datasetDir))
+  );
+
+  const note = document.createElement("div");
+  note.className = "gallery-meta-cell gallery-note-cell";
+  const noteHead = document.createElement("div");
+  noteHead.className = "gallery-note-head";
+  const noteLabel = document.createElement("span");
+  noteLabel.className = "gallery-meta-label gallery-note-label";
+  noteLabel.textContent = "Note";
+  const noteEditButton = document.createElement("button");
+  noteEditButton.type = "button";
+  noteEditButton.className = "note-inline-button gallery-note-edit";
+  noteEditButton.textContent = "Edit";
+  noteEditButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    editRunNote(run, () => {
+      refreshRunBrowserViews();
+      renderAll();
+    });
+  });
+  noteHead.append(noteLabel, noteEditButton);
+  const noteBody = document.createElement("p");
+  noteBody.className = "gallery-note-body";
+  const noteText = getRunNoteText(run);
+  noteBody.textContent = noteText || "-";
+  note.append(noteHead, noteBody);
+
+  secondaryColumn.append(note);
+  meta.append(primaryColumn, secondaryColumn);
+
+  const actions = document.createElement("div");
+  actions.className = "gallery-run-actions";
+
+  const favoriteButton = document.createElement("button");
+  favoriteButton.type = "button";
+  favoriteButton.className = "action-button compact-action gallery-action-button gallery-favorite-button";
+  favoriteButton.classList.toggle("active", isFavoriteRun(run.id));
+  favoriteButton.textContent = isFavoriteRun(run.id) ? "Favorite On" : "Favorite";
+  favoriteButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const nextFavorite = !isFavoriteRun(run.id);
+    setFavoriteRun(run.id, nextFavorite);
+    saveFavoriteRuns();
+    void addPersistentEvent("toggle_favorite", run.id, {
+      text: nextFavorite ? "favorite on" : "favorite off",
+    });
+    refreshRunBrowserViews();
+  });
+
+  const multiButton = document.createElement("button");
+  multiButton.type = "button";
+  multiButton.className = "action-button compact-action gallery-action-button gallery-multi-button";
+  multiButton.classList.toggle("active", isMultiRunSelected(datasetDir, run.id));
+  multiButton.textContent = isMultiRunSelected(datasetDir, run.id) ? "Remove Multi" : "Add Multi";
+  multiButton.addEventListener("click", async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (isMultiRunSelected(datasetDir, run.id)) {
+      removeMultiDataset(datasetDir, run.id);
+    } else {
+      addMultiRunEntry(datasetDir, run.id);
+    }
+    renderMultiDatasets();
+    updateMultiRunButton();
+    refreshRunBrowserViews();
+    saveSessionState();
+    if (state.selectedTab === "multi") {
+      await renderMultiPanel();
+    }
+  });
+
+  const groupButtons = document.createElement("div");
+  groupButtons.className = "gallery-group-buttons";
+  [1, 2, 3].forEach((groupId) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action-button compact-action gallery-action-button gallery-group-button";
+    button.classList.toggle("active", runHasGroup(run.id, groupId));
+    button.textContent = `G${groupId}`;
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const nextChecked = !runHasGroup(run.id, groupId);
+      setRunGroupSelection(run.id, groupId, nextChecked);
+      refreshRunBrowserViews();
+    });
+    groupButtons.appendChild(button);
+  });
+
+  actions.append(favoriteButton, multiButton, groupButtons);
+  card.append(previewColumn, meta, actions);
+  card.addEventListener("click", () => {
+    openGalleryRun(run.id);
+  });
+
+  await Promise.all(
+    previewSlots.map((slot, index) => populateGalleryPreviewSlot(previewStrip.children[index], slot, datasetDir))
+  );
+  return card;
+}
+
+async function renderGalleryBrowserPanel({ scrollToTop = false } = {}) {
+  if (!els.galleryBrowserList || !els.galleryBrowserSummary) return;
+  const requestToken = state.galleryPanelRequestToken + 1;
+  state.galleryPanelRequestToken = requestToken;
+
+  if (!state.summary?.runs?.length) {
+    els.galleryBrowserSummary.textContent = "No folder selected.";
+    els.galleryBrowserList.className = "gallery-browser-list empty";
+    els.galleryBrowserList.textContent = "No folder selected.";
+    renderGalleryChannelSelector();
+    return;
+  }
+
+  renderGalleryChannelSelector();
+  const runs = getFilteredRuns();
+  if (state.galleryAutoContrastEnabled) {
+    await refreshGalleryAutoContrast(runs, state.summary?.dataset_dir || "");
+    if (requestToken !== state.galleryPanelRequestToken) return;
+  }
+  els.galleryBrowserSummary.textContent = buildGallerySummaryText(runs.length);
+  if (!runs.length) {
+    els.galleryBrowserList.className = "gallery-browser-list empty";
+    els.galleryBrowserList.textContent = "No runs match the current search or filters.";
+    return;
+  }
+
+  els.galleryBrowserList.className = "gallery-browser-list";
+  els.galleryBrowserList.innerHTML = "";
+  const datasetDir = state.summary?.dataset_dir || "";
+  const cards = await Promise.all(runs.map((run) => buildGalleryRunCard(run, datasetDir)));
+  if (requestToken !== state.galleryPanelRequestToken) return;
+  els.galleryBrowserList.replaceChildren(...cards);
+  if (scrollToTop) {
+    els.galleryBrowserList.scrollTop = 0;
   }
 }
 
@@ -4541,7 +5086,7 @@ async function renderMultiPanel() {
           removeMultiDataset(datasetDir, run.id);
           renderMultiDatasets();
           updateMultiRunButton();
-          renderRunList();
+          refreshRunBrowserViews();
           saveSessionState();
           await renderMultiPanel();
         });
@@ -6992,6 +7537,12 @@ async function applyHyperFullContrast() {
 
 async function resetCurrentTab() {
   const run = getSelectedRun();
+  if (state.selectedTab === "gallery") {
+    state.galleryAutoContrastEnabled = false;
+    state.galleryContrastRange = { low: 0, high: 100 };
+    await renderGalleryBrowserPanel({ scrollToTop: true });
+    return;
+  }
   if (state.selectedTab === "multi") {
     state.multiAutoContrastEnabled = false;
     els.multiLow.value = "0";
@@ -7523,6 +8074,14 @@ async function renderNoDatasetSelectedState(message = "No folders selected. Brow
   els.multiSummary.textContent = message;
   els.multiGroups.className = "multi-groups empty";
   els.multiGroups.textContent = message;
+
+  if (els.galleryBrowserSummary) {
+    els.galleryBrowserSummary.textContent = message;
+  }
+  if (els.galleryBrowserList) {
+    els.galleryBrowserList.className = "gallery-browser-list empty";
+    els.galleryBrowserList.textContent = message;
+  }
 }
 
 async function renderAll() {
@@ -7550,6 +8109,11 @@ async function renderAll() {
       return;
     } else {
       renderRunActivity(null);
+    }
+    if (state.selectedTab === "gallery") {
+      await renderGalleryBrowserPanel();
+      saveSessionState();
+      return;
     }
     if (state.selectedTab === "multi") {
       await renderMultiPanel();
@@ -7586,6 +8150,12 @@ async function renderAll() {
   els.editRunNoteButton.disabled = false;
   renderRunActivity(run.id);
 
+  if (state.selectedTab === "gallery") {
+    await renderGalleryBrowserPanel();
+    saveSessionState();
+    return;
+  }
+
   if (state.selectedTab === "multi") {
     await renderMultiPanel();
     saveSessionState();
@@ -7615,19 +8185,19 @@ function bindEvents() {
 
   els.favoriteSortButton.addEventListener("click", () => {
     state.favoriteSort = !state.favoriteSort;
-    renderRunList({ scrollToTop: true });
+    refreshRunBrowserViews({ scrollToTop: true });
   });
   if (els.multiFilterButton) {
     els.multiFilterButton.addEventListener("click", () => {
       state.activeMultiFilter = !state.activeMultiFilter;
-      renderRunList({ scrollToTop: true });
+      refreshRunBrowserViews({ scrollToTop: true });
     });
   }
   els.groupFilterButtons.forEach((button, index) => {
     button.addEventListener("click", () => {
       const groupId = index + 1;
       state.activeGroupFilter = state.activeGroupFilter === groupId ? null : groupId;
-      renderRunList({ scrollToTop: true });
+      refreshRunBrowserViews({ scrollToTop: true });
     });
   });
   els.runGroupChecks.forEach((input, index) => {
@@ -7636,7 +8206,7 @@ function bindEvents() {
       if (!run) return;
       const groupId = index + 1;
       setRunGroupSelection(run.id, groupId, input.checked);
-      renderRunList();
+      refreshRunBrowserViews();
     });
   });
   els.sidebarToggle.addEventListener("click", () => {
@@ -7745,7 +8315,7 @@ function bindEvents() {
     renderFolderManager();
     renderMultiDatasets();
     updateMultiRunButton();
-    renderRunList();
+    refreshRunBrowserViews();
     if (state.selectedTab === "multi") {
       await renderMultiPanel();
     }
@@ -7763,11 +8333,35 @@ function bindEvents() {
   els.multiFullContrast.addEventListener("click", async () => {
     await applyMultiFullContrast();
   });
+  if (els.galleryAutoContrast) {
+    els.galleryAutoContrast.addEventListener("click", async () => {
+      state.galleryAutoContrastEnabled = true;
+      await refreshGalleryAutoContrast();
+      if (state.selectedTab === "gallery") {
+        await renderGalleryBrowserPanel();
+      } else {
+        refreshVisibleGalleryCardContrast();
+      }
+      saveSessionState();
+    });
+  }
+  if (els.galleryFullContrast) {
+    els.galleryFullContrast.addEventListener("click", async () => {
+      state.galleryAutoContrastEnabled = false;
+      state.galleryContrastRange = { low: 0, high: 100 };
+      if (state.selectedTab === "gallery") {
+        await renderGalleryBrowserPanel();
+      } else {
+        refreshVisibleGalleryCardContrast();
+      }
+      saveSessionState();
+    });
+  }
   els.multiRemoveAll.addEventListener("click", async () => {
     setMultiDatasets([]);
     renderMultiDatasets();
     updateMultiRunButton();
-    renderRunList();
+    refreshRunBrowserViews();
     saveSessionState();
     if (state.selectedTab === "multi") {
       await renderMultiPanel();
@@ -7784,7 +8378,7 @@ function bindEvents() {
     }
     renderMultiDatasets();
     updateMultiRunButton();
-    renderRunList();
+    refreshRunBrowserViews();
     saveSessionState();
     if (state.selectedTab === "multi") {
       await renderMultiPanel();
@@ -7851,19 +8445,14 @@ function bindEvents() {
   });
   els.editRunNoteButton.addEventListener("click", () => {
     const run = getSelectedRun();
-    if (!run) return;
-    const current = getRunNoteText(run);
-    const edited = window.prompt("Edit note", current);
-    if (edited === null) return;
-    setRunScopedValue(state.runNotes, run.id, String(edited).trim(), state.summary?.dataset_dir || "");
-    saveRunNotes();
-    void addPersistentEvent("edit_run_note", run.id, { text: getRunNoteText(run) || "(empty)" });
-    renderAll();
+    editRunNote(run);
   });
   els.resetTabButton.addEventListener("click", async () => {
     await resetCurrentTab();
   });
-  els.runSearch.addEventListener("input", renderRunList);
+  els.runSearch.addEventListener("input", () => {
+    refreshRunBrowserViews();
+  });
   els.seriesSelect.addEventListener("change", async (event) => {
     state.selectedSeriesName = event.target.value;
     snapshotCurrentRunSelections();
@@ -8687,14 +9276,18 @@ function bindEvents() {
       return;
     }
     if (event.key === "2") {
-      setTab("multi");
+      setTab("gallery");
       return;
     }
     if (event.key === "3") {
-      setTab("spectra");
+      setTab("multi");
       return;
     }
     if (event.key === "4") {
+      setTab("spectra");
+      return;
+    }
+    if (event.key === "5") {
       setTab("hyper");
       return;
     }
