@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AFM Quick Viewer</title>
+    <link rel="stylesheet" href="/styles.css?v=145" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-row">
+            <div>
+              <p class="eyebrow">AFM Navigator</p>
+              <h1>Quick Viewer</h1>
+              <p class="brand-signature">
+                <span class="brand-version">v0.8.0</span>
+                <span class="brand-author">HJWoo</span>
+                <span class="brand-contact">hjwoo.aron@gmail.com</span>
+                <span class="brand-updated">Updated Sep 28, 2026</span>
+              </p>
+            </div>
+            <button id="sidebar-toggle" class="icon-button" title="Collapse or expand Quick Viewer">+</button>
+          </div>
+          <p id="dataset-meta" class="muted">Loading...</p>
+          <p id="resource-meta" class="muted resource-meta">Cache -</p>
+        </div>
+
+        <div class="search-box top-control-search">
+          <label class="search-inline compact-search">
+            <span>Search Run</span>
+            <input id="run-search" type="search" placeholder="PtSe20019" />
+          </label>
+          <div class="top-control-actions">
+            <button id="load-dataset-button" type="button" class="action-button compact-action">Browse Folder</button>
+          </div>
+        </div>
+
+        <div class="search-box">
+          <span>Current Folders</span>
+          <div id="selected-dataset-list" class="selected-dataset-list"></div>
+          <select id="recent-datasets" class="hidden"></select>
+          <button id="remove-dataset-button" type="button" class="hidden">Remove</button>
+        </div>
+
+        <div id="folder-manager-box" class="hidden folder-manager-box" role="dialog" aria-modal="true" aria-labelledby="folder-manager-title">
+          <div class="folder-manager-backdrop"></div>
+          <div class="folder-manager-modal panel">
+            <div class="folder-manager-head">
+              <p id="folder-manager-title" class="folder-manager-heading">Folder Browser</p>
+              <button id="folder-manager-close-button" type="button" class="icon-button folder-manager-close" aria-label="Close folder browser">x</button>
+            </div>
+            <div class="folder-manager-split">
+              <section class="folder-manager-pane folder-manager-pane-add panel">
+                <p class="folder-manager-pane-title">Browse Folder</p>
+                <div class="folder-manager-pane-actions">
+                  <button id="folder-manager-add-button" type="button" class="action-button compact-action">Add</button>
+                </div>
+              </section>
+              <section class="folder-manager-pane folder-manager-pane-list panel">
+                <p class="folder-manager-pane-title">Folders In Workspace</p>
+                <div id="folder-manager-list" class="folder-manager-list"></div>
+                <div class="folder-manager-pane-actions">
+                  <button id="folder-manager-remove-button" type="button" class="action-button compact-action">Remove</button>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <div class="search-box workspace-save-box">
+          <div class="inline-section-head">
+            <div class="top-control-actions triple-actions inline-actions">
+              <button id="save-log-button" type="button" class="action-button compact-action">Save Log</button>
+              <button id="load-log-button" type="button" class="action-button compact-action">Load Log</button>
+              <button id="pick-save-directory-button" type="button" class="action-button compact-action">Set Dir</button>
+            </div>
+          </div>
+          <input id="log-file-input" type="file" accept=".json,application/json" class="hidden" />
+          <p id="save-directory-label" class="muted compact save-directory-path">Not set. Exports will use the browser download location.</p>
+        </div>
+
+        <div class="search-box">
+          <span>Recent Runs</span>
+          <div id="recent-runs" class="recent-runs-list"></div>
+        </div>
+
+        <div class="search-box">
+          <label for="run-sort-order">Sort runs</label>
+          <select id="run-sort-order">
+            <option value="name">Name</option>
+            <option value="time-asc">Measured time · oldest first</option>
+            <option value="time-desc">Measured time · newest first</option>
+          </select>
+        </div>
+        <div class="search-box sort-group-row">
+          <button id="favorite-sort-button" type="button" class="action-button compact-action">Default Sort</button>
+          <button id="multi-filter-button" type="button" class="action-button compact-action group-filter-button">Multi</button>
+          <button id="group-filter-1" type="button" class="action-button compact-action group-filter-button">1</button>
+          <button id="group-filter-2" type="button" class="action-button compact-action group-filter-button">2</button>
+          <button id="group-filter-3" type="button" class="action-button compact-action group-filter-button">3</button>
+        </div>
+
+        <input id="dataset-path" type="hidden" />
+
+        <div id="run-list" class="run-list"></div>
+
+        <div class="search-box">
+          <div class="colormap-row">
+            <div class="colormap-field">
+              <div class="inline-label-row">
+                <span>Image Colormap</span>
+                <label class="toggle compact-toggle">
+                  <input id="invert-image-colormap" type="checkbox" />
+                  <span>Inverted</span>
+                </label>
+              </div>
+              <select id="image-colormap-select">
+                <option value="sky">Sky</option>
+                <option value="berlin">Berlin</option>
+                <option value="turbo">Turbo</option>
+                <option value="viridis">Viridis</option>
+                <option value="plasma">Plasma</option>
+                <option value="inferno">Inferno</option>
+                <option value="magma">Magma</option>
+                <option value="cividis">Cividis</option>
+                <option value="rdbu_r">RdBu_r</option>
+                <option value="grey">Grey</option>
+                <option value="afmhot">afmhot</option>
+                <option value="hot">hot</option>
+                <option value="cool">Cool</option>
+                <option value="spectral">Spectral</option>
+                <option value="seismic">Seismic</option>
+              </select>
+            </div>
+            <div class="colormap-field">
+              <div class="inline-label-row">
+                <span>Spectrum Colormap</span>
+                <label class="toggle compact-toggle">
+                  <input id="invert-spectrum-colormap" type="checkbox" />
+                  <span>Inverted</span>
+                </label>
+              </div>
+              <select id="spectrum-colormap-select">
+                <option value="sky">Sky</option>
+                <option value="berlin">Berlin</option>
+                <option value="turbo">Turbo</option>
+                <option value="viridis">Viridis</option>
+                <option value="plasma">Plasma</option>
+                <option value="inferno">Inferno</option>
+                <option value="magma">Magma</option>
+                <option value="cividis">Cividis</option>
+                <option value="rdbu_r">RdBu_r</option>
+                <option value="grey">Grey</option>
+                <option value="afmhot">afmhot</option>
+                <option value="hot">hot</option>
+                <option value="cool">Cool</option>
+                <option value="spectral">Spectral</option>
+                <option value="seismic">Seismic</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="search-box sidebar-dual">
+          <label>
+            <span>UI Palette</span>
+            <select id="theme-select">
+              <option value="slate">Slate</option>
+              <option value="mint">Mint</option>
+              <option value="glacier">Glacier</option>
+              <option value="monochrome">Monochrome</option>
+              <option value="ivory">Ivory</option>
+              <option value="paperwhite">Paper White</option>
+              <option value="mist">Mist</option>
+            </select>
+          </label>
+          <label>
+            <span>Plot Background</span>
+            <select id="plot-bg-select">
+              <option value="deep">Deep</option>
+              <option value="slate">Slate</option>
+              <option value="violet">Violet</option>
+              <option value="sand">Sand</option>
+              <option value="cobalt">Cobalt</option>
+              <option value="dusk">Dusk</option>
+              <option value="transparent">Transparent</option>
+            </select>
+          </label>
+        </div>
+
+        <section class="shortcut-card">
+          <p class="shortcut-title">Shortcuts</p>
+          <p class="shortcut-line"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd> Tabs</p>
+          <p class="shortcut-line"><kbd>A</kbd> Check All</p>
+          <p class="shortcut-line"><kbd>F</kbd> Auto Fit</p>
+          <p class="shortcut-line"><kbd>C</kbd> Auto Contrast</p>
+          <p class="shortcut-line"><kbd>V</kbd> Vertical Guide</p>
+          <p class="shortcut-line"><kbd>X</kbd> Full Contrast</p>
+        </section>
+
+        <div class="search-box sidebar-footer-actions">
+          <button id="reset-folder-state-button" type="button" class="action-button compact-action danger-action">Reset Workspace</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <section class="hero panel">
+          <div id="hero-main" class="hero-main">
+            <p class="eyebrow">Selected Run</p>
+            <div class="title-row">
+              <h2 id="run-title">No Selection</h2>
+              <span id="multi-badge" class="status-badge multi-badge hidden">multi</span>
+              <span id="favorite-badge" class="favorite-badge hidden">&#9733; Favorite</span>
+            </div>
+            <p id="run-summary" class="muted">Select a run from the left.</p>
+            <div class="hero-meta-grid">
+              <div class="run-group-row">
+                <span class="muted compact">Group</span>
+                <label class="toggle compact-toggle"><input id="run-group-1" type="checkbox" /><span>1</span></label>
+                <label class="toggle compact-toggle"><input id="run-group-2" type="checkbox" /><span>2</span></label>
+                <label class="toggle compact-toggle"><input id="run-group-3" type="checkbox" /><span>3</span></label>
+              </div>
+              <div class="run-note-line">
+                <p id="run-note" class="muted compact"></p>
+                <button id="edit-run-note-button" type="button" class="note-inline-button">Edit</button>
+              </div>
+              <div id="run-activity" class="run-activity muted compact">No recent activity.</div>
+            </div>
+          </div>
+          <div class="tab-row">
+            <span id="tab-row-title" class="tab-row-title hidden">Multi Run Browser</span>
+            <span id="tab-row-note" class="tab-row-note muted hidden">Multi tags are workspace-only. Use Save Log to restore later.</span>
+            <button id="add-run-to-multi-button" type="button" class="action-button compact-action tab-inline-action">Add to Multi</button>
+            <button class="tab-button active" data-tab="overview">Overview</button>
+            <button class="tab-button" data-tab="gallery">Gallery Browser</button>
+            <button class="tab-button" data-tab="multi">Multi</button>
+            <button class="tab-button" data-tab="spectra">Spectra</button>
+            <button class="tab-button" data-tab="hyper">Hyperspectral</button>
+            <button id="reset-tab-button" type="button" class="action-button compact-action">Reset Current Tab</button>
+          </div>
+        </section>
+
+        <section id="tab-overview" class="tab-panel active">
+          <div class="section-head">
+            <h3>Main Images</h3>
+          </div>
+            <div class="toolbar panel">
+              <div class="toolbar-group toolbar-checks">
+              <label class="toggle">
+                <input id="show-fwd" type="checkbox" checked />
+                <span>Fwd</span>
+              </label>
+              <label class="toggle">
+                <input id="show-bwd" type="checkbox" />
+                <span>Bwd</span>
+              </label>
+              <label class="toggle">
+                <input id="flatten-topo" type="checkbox" checked />
+                <span>Flatten Topography</span>
+              </label>
+            </div>
+            <div class="toolbar-group">
+              <label for="overview-low">Color Min</label>
+              <input id="overview-low" type="range" min="0" max="95" value="0" />
+            </div>
+              <div class="toolbar-group">
+                <label for="overview-high">Color Max</label>
+                <input id="overview-high" type="range" min="5" max="100" value="100" />
+              </div>
+              <div class="toolbar-group toolbar-actions">
+                <button id="overview-auto-contrast" type="button" class="action-button">Auto Contrast</button>
+                <button id="overview-full-contrast" type="button" class="action-button">Full Contrast</button>
+              </div>
+              <span id="overview-range-label" class="muted">0% - 100%</span>
+            </div>
+          <div id="primary-images" class="image-grid empty">No run selected.</div>
+
+          <details class="hidden-panel">
+            <summary>Show Hidden Channels</summary>
+            <div id="hidden-images" class="hidden-list"></div>
+          </details>
+        </section>
+
+        <section id="tab-multi" class="tab-panel">
+          <div class="panel multi-panel">
+            <div class="multi-toolbar">
+              <label class="compact-inline-control" for="multi-channel-select">
+                <span>Representative Channel</span>
+                <select id="multi-channel-select">
+                  <option value="">Auto (Topography -> PiFM)</option>
+                </select>
+              </label>
+              <div class="toolbar-group">
+                <label for="multi-low">Color Min</label>
+                <input id="multi-low" type="range" min="0" max="95" value="0" />
+              </div>
+              <div class="toolbar-group">
+                <label for="multi-high">Color Max</label>
+                <input id="multi-high" type="range" min="5" max="100" value="100" />
+              </div>
+              <div class="toolbar-group toolbar-actions">
+                <button id="multi-auto-contrast" type="button" class="action-button">Auto Contrast</button>
+                <button id="multi-full-contrast" type="button" class="action-button">Full Contrast</button>
+                <button id="multi-remove-all" type="button" class="action-button">Remove All</button>
+              </div>
+              <span id="multi-range-label" class="muted">0% - 100%</span>
+            </div>
+            <p id="multi-summary" class="muted multi-summary-line">Add the current run to Multi.</p>
+            <div id="multi-groups" class="multi-groups empty">No multi runs selected.</div>
+          </div>
+        </section>
+
+        <section id="tab-gallery" class="tab-panel">
+          <div class="panel gallery-browser-panel">
+            <div class="gallery-browser-head">
+              <div>
+                <h3>Gallery Browser</h3>
+                <p id="gallery-browser-summary" class="muted compact">
+                  All runs in the current folder with Topography, PiFM, and Phase previews.
+                </p>
+                <div class="gallery-browser-actions">
+                  <button id="gallery-auto-contrast" type="button" class="action-button compact-action">Auto Contrast</button>
+                  <button id="gallery-full-contrast" type="button" class="action-button compact-action">Full Contrast</button>
+                </div>
+              </div>
+              <div class="gallery-channel-controls">
+                <p class="gallery-channel-label">Preview Channels</p>
+                <div id="gallery-channel-selector" class="gallery-channel-selector" aria-label="Choose up to three preview channels"></div>
+                <p id="gallery-channel-help" class="muted compact">Choose up to 3 channels.</p>
+              </div>
+            </div>
+            <div class="gallery-view-toolbar">
+              <label>View <select id="gallery-layout"><option value="grid">Image grid</option><option value="list">Detail list</option></select></label>
+              <label>Card size <input id="gallery-card-size" type="range" min="180" max="620" step="20" value="320" /></label>
+              <span class="muted">Click to enlarge · + Multi to compare</span>
+            </div>
+            <div id="gallery-browser-list" class="gallery-browser-list empty">No folder selected.</div>
+          </div>
+        </section>
+
+        <section id="tab-spectra" class="tab-panel">
+          <div class="section-head">
+            <h3>Spectra & Curves</h3>
+            <label class="compact-inline-control">Measurement <select id="curve-kind"><option value="spectrum">Spectrum</option><option value="time_resolved">Time-resolved (ps)</option><option value="time_series">Time (s)</option></select></label>
+          </div>
+
+          <p id="curve-kind-note" class="muted"></p>
+          <div id="curve-time-controls" class="toolbar-group" hidden><label for="curve-time-zero">Time-zero shift (ps)</label><input id="curve-time-zero" type="number" value="0" step="any" /><span class="muted">Displayed delay = recorded delay − shift</span></div>
+          <div id="curve-grid-controls" class="toolbar-group" hidden>
+            <label>Time samples <select id="curve-grid-mode"><option value="aligned">Common grid (linear)</option><option value="raw">Original samples</option></select></label>
+            <label>Step (ps) <input id="curve-grid-step" type="number" min="0" step="any" placeholder="Auto" /></label>
+            <label><input id="curve-grid-smooth" type="checkbox" /> Apply SavGol</label>
+            <span id="curve-grid-status" class="muted" role="status"></span>
+          </div>
+          <details id="delay-sampling-report" class="panel" hidden><summary></summary><div></div></details>
+          <div class="spectra-layout">
+            <aside class="control-panel panel">
+              <div class="control-group">
+                <button id="check-all-button" type="button" class="action-button">Check All</button>
+              </div>
+              <div class="control-group">
+                <label>Spectra Files</label>
+                <div id="spectrum-list" class="spectrum-list empty">No run selected.</div>
+              </div>
+              <div id="spectra-empty-actions" class="control-group hidden">
+                <button id="open-spectral-run-button" type="button" class="action-button">Open First Spectral Run</button>
+              </div>
+              <div class="control-group">
+                <label for="series-select">Signal</label>
+                <select id="series-select"></select>
+              </div>
+              <div class="control-group inline">
+                <label class="toggle">
+                  <input id="normalize-toggle" type="checkbox" />
+                  <span>Normalize</span>
+                </label>
+              </div>
+              <div class="control-group inline">
+                <label class="toggle">
+                  <input id="reference-toggle" type="checkbox" />
+                  <span>Use Reference</span>
+                </label>
+              </div>
+              <div class="control-group">
+                <label for="reference-select">Reference Spectrum</label>
+                <select id="reference-select" disabled></select>
+              </div>
+              <div class="control-group">
+                <label for="reference-offset">Reference Offset</label>
+                <input id="reference-offset" type="number" step="any" value="0" disabled />
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="savgol-window">SavGol Window</label>
+                  <input id="savgol-window" type="number" min="0" step="1" value="2" />
+                </div>
+                <div>
+                  <label for="savgol-poly">SavGol Poly</label>
+                  <input id="savgol-poly" type="number" min="0" step="1" value="1" />
+                </div>
+              </div>
+              <div class="control-group">
+                <label for="offset-range">Trace Offset</label>
+                <input id="offset-range" type="range" min="0" max="100" value="32" step="1" />
+                <span id="offset-value" class="muted">0.15x</span>
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="line-width">Line Width</label>
+                  <input id="line-width" type="number" min="0.5" max="6" step="0.1" value="1.5" />
+                </div>
+                <div>
+                  <label for="line-alpha">Line Alpha</label>
+                  <input id="line-alpha" type="number" min="0.05" max="1" step="0.05" value="0.9" />
+                </div>
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="x-min">X Min</label>
+                  <input id="x-min" type="number" step="any" placeholder="auto" />
+                </div>
+                <div>
+                  <label for="x-max">X Max</label>
+                  <input id="x-max" type="number" step="any" placeholder="auto" />
+                </div>
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="y-min">Y Min</label>
+                  <input id="y-min" type="number" step="any" placeholder="auto" />
+                </div>
+                <div>
+                  <label for="y-max">Y Max</label>
+                  <input id="y-max" type="number" step="any" placeholder="auto" />
+                </div>
+              </div>
+              <div class="control-group inline">
+                <label class="toggle">
+                  <input id="show-guide-line" type="checkbox" checked />
+                  <span>Show Vertical Guide</span>
+                </label>
+              </div>
+              <div class="control-group">
+                <button id="auto-fit-button" type="button" class="action-button">Auto Fit Axes</button>
+              </div>
+            </aside>
+
+            <div class="plot-stack">
+              <div class="panel plot-panel">
+                <div class="plot-meta">
+                  <div>
+                    <strong>Measurement Map</strong>
+                    <span id="marker-summary" class="muted">No position data</span>
+                  </div>
+                  <div class="panel-actions">
+                    <button id="marker-copy-button" type="button" class="action-button compact-action">Copy</button>
+                    <button id="marker-export-png-button" type="button" class="action-button compact-action">Export PNG</button>
+                    <button id="marker-export-csv-button" type="button" class="action-button compact-action">Export CSV</button>
+                  </div>
+                </div>
+                <div class="control-group compact-control">
+                  <label for="marker-channel-select">Image Channel</label>
+                  <select id="marker-channel-select"></select>
+                </div>
+                <div id="marker-view" class="marker-view empty">Select spectra with position metadata.</div>
+                <div class="toolbar compact-toolbar marker-toolbar">
+                  <div class="toolbar-group">
+                    <label for="marker-low">Image Color Min</label>
+                    <input id="marker-low" type="range" min="0" max="95" value="0" />
+                  </div>
+                  <div class="toolbar-group">
+                    <label for="marker-high">Image Color Max</label>
+                    <input id="marker-high" type="range" min="5" max="100" value="100" />
+                  </div>
+                  <div class="toolbar-group toolbar-actions">
+                    <button id="marker-auto-contrast" type="button" class="action-button">Auto Contrast</button>
+                    <button id="marker-full-contrast" type="button" class="action-button">Full Contrast</button>
+                  </div>
+                  <div class="toolbar-group">
+                    <label for="marker-scale">Image Scale</label>
+                    <input id="marker-scale" type="range" min="10" max="100" step="5" value="35" />
+                  </div>
+                  <span id="marker-scale-value" class="muted">35%</span>
+                  <span id="marker-range-label" class="muted">0% - 100%</span>
+                </div>
+              </div>
+
+              <div class="panel plot-panel">
+                <div class="plot-meta">
+                  <div>
+                    <strong id="plot-title">Overlay Plot</strong>
+                    <span id="plot-subtitle" class="muted">Select spectra with the checkboxes.</span>
+                  </div>
+                  <div class="panel-actions">
+                    <button id="plot-copy-button" type="button" class="action-button compact-action">Copy</button>
+                    <button id="plot-export-png-button" type="button" class="action-button compact-action">Export PNG</button>
+                    <button id="plot-export-csv-button" type="button" class="action-button compact-action">Export CSV</button>
+                  </div>
+                </div>
+                <p id="plot-hover" class="muted plot-hover">Hover over the plot to read wavenumber.</p>
+                <div class="spectra-plot-tools">
+                  <div class="segmented-control">
+                    <button id="plot-spectra-mode-button" type="button" class="action-button compact-action active">Spectra</button>
+                    <button id="plot-heatmap-mode-button" type="button" class="action-button compact-action">Heatmap</button>
+                  </div>
+                  <label class="compact-inline-control" for="plot-heatmap-normalize">
+                    <span>Heatmap Norm</span>
+                    <select id="plot-heatmap-normalize">
+                      <option value="none">Off</option>
+                      <option value="x">X</option>
+                      <option value="y">Y</option>
+                    </select>
+                  </label>
+                  <label class="compact-inline-control" for="plot-heatmap-render-mode">
+                    <span>Heatmap Mode</span>
+                    <select id="plot-heatmap-render-mode">
+                      <option value="pcolormesh">PColorMesh</option>
+                      <option value="contourf">Contourf</option>
+                    </select>
+                  </label>
+                  <button id="plot-heatmap-transpose-button" type="button" class="action-button compact-action">Transpose</button>
+                </div>
+                <div id="plot-resizer" class="plot-resizer">
+                  <canvas id="plot-canvas" width="960" height="360"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-hyper" class="tab-panel">
+          <div class="section-head">
+            <h3>Hyperspectral</h3>
+          </div>
+
+          <div class="hyper-layout">
+            <aside class="control-panel panel">
+              <div id="hyper-list" class="spectrum-list empty">No run selected.</div>
+              <div class="control-group inline">
+                <label class="toggle">
+                  <input id="hyper-normalize-toggle" type="checkbox" />
+                  <span>Normalize</span>
+                </label>
+              </div>
+              <div class="control-group">
+                <label for="hyper-reference-toggle" class="toggle">
+                  <input id="hyper-reference-toggle" type="checkbox" />
+                  <span>Use Reference</span>
+                </label>
+              </div>
+              <div class="control-group">
+                <label for="hyper-reference-select">Reference Trace</label>
+                <select id="hyper-reference-select" disabled></select>
+              </div>
+              <div class="control-group">
+                <label for="hyper-reference-offset">Reference Offset</label>
+                <input id="hyper-reference-offset" type="number" step="any" value="0" disabled />
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="hyper-savgol-window">SavGol Window</label>
+                  <input id="hyper-savgol-window" type="number" min="0" step="1" value="2" />
+                </div>
+                <div>
+                  <label for="hyper-savgol-poly">SavGol Poly</label>
+                  <input id="hyper-savgol-poly" type="number" min="0" step="1" value="1" />
+                </div>
+              </div>
+              <div class="control-group">
+                <label for="hyper-offset-range">Trace Offset</label>
+                <input id="hyper-offset-range" type="range" min="0" max="100" value="32" step="1" />
+                <span id="hyper-offset-value" class="muted">0.15x</span>
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="hyper-line-width">Line Width</label>
+                  <input id="hyper-line-width" type="number" min="0.5" max="6" step="0.1" value="1.5" />
+                </div>
+                <div>
+                  <label for="hyper-line-alpha">Line Alpha</label>
+                  <input id="hyper-line-alpha" type="number" min="0.05" max="1" step="0.05" value="0.9" />
+                </div>
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="hyper-x-min">X Min</label>
+                  <input id="hyper-x-min" type="number" step="any" placeholder="auto" />
+                </div>
+                <div>
+                  <label for="hyper-x-max">X Max</label>
+                  <input id="hyper-x-max" type="number" step="any" placeholder="auto" />
+                </div>
+              </div>
+              <div class="control-group grid-two">
+                <div>
+                  <label for="hyper-y-min">Y Min</label>
+                  <input id="hyper-y-min" type="number" step="any" placeholder="auto" />
+                </div>
+                <div>
+                  <label for="hyper-y-max">Y Max</label>
+                  <input id="hyper-y-max" type="number" step="any" placeholder="auto" />
+                </div>
+              </div>
+              <div class="control-group inline">
+                <label class="toggle">
+                  <input id="hyper-show-guide-line" type="checkbox" checked />
+                  <span>Show Vertical Guide</span>
+                </label>
+              </div>
+              <div class="control-group">
+                <button id="hyper-auto-fit-button" type="button" class="action-button">Auto Fit Axes</button>
+              </div>
+            </aside>
+
+            <div class="hyper-panel">
+              <div class="plot-meta hyper-top-meta">
+                <div class="hyper-top-right">
+                  <div class="hyper-line-toolbar">
+                    <div class="hyper-mode-switch">
+                      <button id="hyper-point-mode-button" type="button" class="action-button compact-action active">Point</button>
+                      <button id="hyper-line-mode-button" type="button" class="action-button compact-action">Line</button>
+                      <button id="hyper-line-extract-button" type="button" class="action-button compact-action">Extract Line</button>
+                    </div>
+                    <label class="hyper-line-thickness-control" for="hyper-line-thickness">
+                      <span>Width</span>
+                      <input id="hyper-line-thickness" type="number" min="1" max="21" step="1" value="1" />
+                      <span class="hyper-line-thickness-unit">px</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <div class="panel hyper-top-left">
+                <div class="plot-meta">
+                  <div>
+                    <strong id="hyper-title" class="panel-head-title">Hyper Image</strong>
+                    <span id="hyper-subtitle" class="muted panel-head-meta">Select a hyperspectral dataset.</span>
+                  </div>
+                  <div class="panel-actions">
+                    <button id="hyper-image-copy-button" type="button" class="action-button compact-action">Copy</button>
+                    <button id="hyper-image-export-png-button" type="button" class="action-button compact-action">Export PNG</button>
+                    <button id="hyper-image-export-csv-button" type="button" class="action-button compact-action">Export CSV</button>
+                  </div>
+                </div>
+                <div class="hyper-view-grid">
+                  <div class="hyper-image-panel">
+                    <div id="hyper-canvas-stage" class="hyper-canvas-stage">
+                      <canvas id="hyper-canvas" width="960" height="280"></canvas>
+                      <div id="hyper-marker-layer" class="hyper-marker-layer"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="toolbar compact-toolbar marker-toolbar">
+                  <div class="toolbar-group">
+                    <label for="hyper-low">Image Color Min</label>
+                    <input id="hyper-low" type="range" min="0" max="95" value="0" />
+                  </div>
+                  <div class="toolbar-group">
+                    <label for="hyper-high">Image Color Max</label>
+                    <input id="hyper-high" type="range" min="5" max="100" value="100" />
+                  </div>
+                  <div class="toolbar-group toolbar-actions">
+                    <button id="hyper-auto-contrast" type="button" class="action-button">Auto Contrast</button>
+                    <button id="hyper-full-contrast" type="button" class="action-button">Full Contrast</button>
+                  </div>
+                  <span id="hyper-range-label" class="muted">0% - 100%</span>
+                </div>
+              </div>
+              <div class="panel hyper-mean-panel">
+                <div class="plot-meta">
+                  <div>
+                    <strong id="hyper-mean-title" class="panel-head-title">Global Mean Spectrum</strong>
+                    <span id="hyper-mean-subtitle" class="muted panel-head-meta">Mean across all pixels.</span>
+                  </div>
+                  <div class="panel-actions">
+                    <button id="hyper-mean-copy-button" type="button" class="action-button compact-action">Copy</button>
+                    <button id="hyper-mean-export-png-button" type="button" class="action-button compact-action">Export PNG</button>
+                    <button id="hyper-mean-export-csv-button" type="button" class="action-button compact-action">Export CSV</button>
+                  </div>
+                </div>
+                <div class="hyper-mean-plot" data-resizable-height="1">
+                  <canvas id="hyper-mean-canvas" width="960" height="220"></canvas>
+                </div>
+                <div class="hyper-mean-controls">
+                  <div class="hyper-slice-readout">
+                    <span id="hyper-slider-value" class="muted">Slice 1 / 1</span>
+                    <span id="hyper-slice-wavenumber" class="muted">Wavenumber: -</span>
+                  </div>
+                </div>
+              </div>
+              <div class="panel hyper-click-panel">
+                <div class="plot-meta">
+                  <div>
+                    <strong id="hyper-click-title">Clicked Pixel Spectra</strong>
+                    <span id="hyper-click-subtitle" class="muted">Click on the image to add spectra.</span>
+                  </div>
+                  <div class="panel-actions">
+                    <button id="hyper-clear-button" type="button" class="action-button compact-action">Clear Clicked Spectra</button>
+                    <button id="hyper-click-copy-button" type="button" class="action-button compact-action">Copy</button>
+                    <button id="hyper-click-export-png-button" type="button" class="action-button compact-action">Export PNG</button>
+                    <button id="hyper-click-export-csv-button" type="button" class="action-button compact-action">Export CSV</button>
+                  </div>
+                </div>
+                <p id="hyper-click-hover" class="muted plot-hover">Hover over the plot to read axis value.</p>
+                <div class="hyper-click-actions">
+                  <div class="hyper-click-tools">
+                    <div class="segmented-control">
+                      <button id="hyper-click-spectra-mode" type="button" class="action-button compact-action active">Spectra</button>
+                      <button id="hyper-click-heatmap-mode" type="button" class="action-button compact-action">Heatmap</button>
+                    </div>
+                    <label class="compact-inline-control" for="hyper-line-heatmap-source">
+                      <span>Line Source</span>
+                      <select id="hyper-line-heatmap-source" disabled></select>
+                    </label>
+                    <label class="compact-inline-control" for="hyper-line-heatmap-normalize">
+                      <span>Heatmap Norm</span>
+                      <select id="hyper-line-heatmap-normalize">
+                        <option value="none">Off</option>
+                        <option value="x">X</option>
+                        <option value="y">Y</option>
+                      </select>
+                    </label>
+                    <label class="compact-inline-control" for="hyper-line-heatmap-render-mode">
+                      <span>Heatmap Mode</span>
+                      <select id="hyper-line-heatmap-render-mode">
+                        <option value="pcolormesh">PColorMesh</option>
+                        <option value="contourf">Contourf</option>
+                      </select>
+                    </label>
+                    <button id="hyper-line-heatmap-transpose-button" type="button" class="action-button compact-action">Transpose</button>
+                  </div>
+                  <div id="hyper-click-list" class="hyper-click-list"></div>
+                </div>
+                <div id="hyper-click-resizer" class="plot-resizer hyper-click-resizer" data-resizable-height="1">
+                  <canvas id="hyper-click-canvas" width="960" height="420"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <template id="image-card-template">
+      <article class="panel image-card">
+        <div class="card-head">
+          <div>
+            <strong class="card-title"></strong>
+            <p class="muted file-name"></p>
+          </div>
+          <span class="badge"></span>
+        </div>
+        <div class="preview-stage">
+          <div class="preview-media"></div>
+          <div class="marker-layer"></div>
+        </div>
+        <p class="muted stats"></p>
+      </article>
+    </template>
+
+    <dialog id="gallery-lightbox" aria-labelledby="gallery-lightbox-title">
+      <header class="gallery-lightbox-head"><div><h2 id="gallery-lightbox-title"></h2><p id="gallery-lightbox-meta" class="muted"></p></div><button id="gallery-lightbox-close" class="action-button" autofocus>Close ✕</button></header>
+      <div id="gallery-lightbox-channels" class="gallery-lightbox-channels"></div>
+      <div id="gallery-lightbox-image" class="preview-stage"><div class="preview-media"></div></div>
+      <footer class="gallery-lightbox-footer"><button id="gallery-lightbox-prev" class="action-button">← Previous</button><span id="gallery-lightbox-position" class="muted"></span><button id="gallery-lightbox-next" class="action-button">Next →</button><button id="gallery-lightbox-overview" class="action-button">Open Overview ↗</button></footer>
+    </dialog>
+    <script src="/app.js?v=207"></script>
+  </body>
+</html>

@@ -57,6 +57,7 @@ const state = {
   spectraRangeSelection: null,
   spectraRangeDrag: null,
   selectedMarkerImagePath: "",
+  preferredMarkerChannel: "",
   currentMarkerPreview: null,
   currentMarkerImageRecord: null,
   hoverGuide: null,
@@ -109,6 +110,7 @@ const state = {
   activeGroupFilter: null,
   activeMultiFilter: false,
   favoriteSort: false,
+  runSortOrder: "name",
   currentHyperPreview: null,
   hyperClickedTraces: [],
   lastHyperClickedBundles: [],
@@ -1462,6 +1464,7 @@ function buildSessionStatePayload() {
     selectedDatasetDirs: state.recentDatasets.slice(),
     selectedRunId: state.selectedRunId,
     selectedTab: state.selectedTab,
+    runSortOrder: state.runSortOrder,
     visibleDirections: [...state.visibleDirections],
     flattenTopo: !!els.flattenTopo.checked,
     overviewLow: els.overviewLow.value,
@@ -1492,6 +1495,7 @@ function buildSessionStatePayload() {
           }
         : null,
     selectedMarkerImagePath: state.selectedMarkerImagePath,
+    preferredMarkerChannel: state.preferredMarkerChannel,
     multiRunEntries: state.multiRunEntries.slice(0, MULTI_RUN_LIMIT),
     multiRepresentativeChannel: state.selectedMultiRepresentativeChannel,
     gallerySelectedChannels: state.gallerySelectedChannels.slice(0, GALLERY_CHANNEL_LIMIT),
@@ -1523,6 +1527,8 @@ function loadSessionState() {
 
 function applySessionState(session) {
   if (!session) return;
+  state.runSortOrder = ["name", "time-asc", "time-desc"].includes(session.runSortOrder) ? session.runSortOrder : "name";
+  document.getElementById("run-sort-order").value = state.runSortOrder;
   if (Array.isArray(session.selectedDatasetDirs)) {
     state.recentDatasets = [...new Set(session.selectedDatasetDirs.map((value) => normalizeDatasetPath(value)).filter(Boolean))];
     saveRecentDatasets();
@@ -1594,6 +1600,7 @@ function applySessionState(session) {
   if (session.selectedTab && els.tabPanels[session.selectedTab]) {
     setTab(session.selectedTab);
   }
+  state.preferredMarkerChannel = String(session.preferredMarkerChannel || "");
   if (session.selectedMarkerImagePath) {
     state.selectedMarkerImagePath = session.selectedMarkerImagePath;
   }
@@ -2099,7 +2106,7 @@ function sanitizeDownloadPart(value, fallback = "viewer") {
 function buildViewerLogPayload() {
   return {
     format: "afm-quick-viewer-log",
-    version: "0.7.0",
+    version: "0.8.0",
     exported_at: new Date().toISOString(),
     dataset_dir: state.summary?.dataset_dir || "",
     selected_dataset_dirs: state.recentDatasets.slice(),
@@ -2468,8 +2475,8 @@ async function getGalleryProcessedPreview(item, datasetDir = "") {
   const preview = await getIntPreview(item.path, datasetDir);
   const processed = processPreviewValues(item, preview);
   const size = computeDisplayBox(item, {
-    maxWidth: 180,
-    maxHeight: 132,
+    maxWidth: 560,
+    maxHeight: 560,
     minWidth: 92,
     minHeight: 92,
   });
@@ -2550,6 +2557,20 @@ function getCurrentRunQuery() {
     .toLowerCase();
 }
 
+function compareRunOrder(a, b) {
+  if (state.favoriteSort) {
+    const favoriteDifference = Number(isFavoriteRun(b.id)) - Number(isFavoriteRun(a.id));
+    if (favoriteDifference) return favoriteDifference;
+  }
+  if (state.runSortOrder !== "name") {
+    const timeKey = (run) => /^\d{4}-\d{2}-\d{2}, \d{2}:\d{2}$/.test(run.recorded_at || "") ? run.recorded_at : "";
+    const aTime = timeKey(a), bTime = timeKey(b);
+    if (!!aTime !== !!bTime) return aTime ? -1 : 1;
+    if (aTime !== bTime) return aTime.localeCompare(bTime) * (state.runSortOrder === "time-desc" ? -1 : 1);
+  }
+  return a.id.localeCompare(b.id);
+}
+
 function getFilteredRuns() {
   const query = getCurrentRunQuery();
   const sourceRuns = Array.isArray(state.summary?.runs) ? state.summary.runs : [];
@@ -2561,13 +2582,8 @@ function getFilteredRuns() {
     const datasetDir = state.summary?.dataset_dir || "";
     runs = runs.filter((run) => isMultiRunSelected(datasetDir, run.id));
   }
-  if (state.favoriteSort) {
-    runs = runs.slice().sort((a, b) => {
-      const aFav = isFavoriteRun(a.id) ? 1 : 0;
-      const bFav = isFavoriteRun(b.id) ? 1 : 0;
-      if (aFav !== bFav) return bFav - aFav;
-      return a.id.localeCompare(b.id);
-    });
+  if (state.favoriteSort || state.runSortOrder !== "name") {
+    runs = runs.slice().sort(compareRunOrder);
   }
   return runs;
 }
@@ -2617,7 +2633,7 @@ function buildGallerySummaryText(runCount) {
 
 function getCompactSpectrumLabel(name) {
   const raw = String(name || "");
-  const direct = raw.match(/(?:afmspectrum|powerspectrum)[^\d]*(\d{2,})/i);
+  const direct = raw.match(/(?:afmspectrum|powerspectrum|delaylim_spectrum)[^\d]*(\d{2,})/i);
   if (direct?.[1]) return direct[1];
   const fallback = raw.match(/(\d{4,})(?!.*\d)/);
   if (fallback?.[1]) return fallback[1];
@@ -3525,7 +3541,7 @@ function updateTabChrome(tabName) {
       els.tabRowNote.textContent = "Multi tags are workspace-only. Use Save Log to restore later.";
       els.tabRowNote.classList.remove("hidden");
     } else if (tabName === "gallery") {
-      els.tabRowNote.textContent = "Shows every run in the current folder. Click any card to open that run in Overview.";
+      els.tabRowNote.textContent = "Click an image to preview. Select + Multi to compare runs, or Overview for full inspection.";
       els.tabRowNote.classList.remove("hidden");
     } else {
       els.tabRowNote.classList.add("hidden");
@@ -3579,6 +3595,10 @@ async function renderActiveTab(run, renderToken = state.viewRenderToken) {
     return;
   }
   if (!run) return;
+  if (state.selectedTab === "overview" && isTimeOnlyRun(run)) {
+    state.selectedTab = "spectra";
+    updateTabChrome("spectra");
+  }
   if (state.selectedTab === "overview") {
     await renderOverview(run, renderToken);
     return;
@@ -3595,12 +3615,12 @@ async function renderActiveTab(run, renderToken = state.viewRenderToken) {
 function renderRunList({ scrollToTop = false } = {}) {
   els.runList.innerHTML = "";
   if (!state.summary?.runs?.length) {
-    els.favoriteSortButton.textContent = state.favoriteSort ? "Favorites First" : "Default Sort";
+    els.favoriteSortButton.textContent = state.favoriteSort ? "★ First: On" : "★ First: Off";
     updateGroupFilterButtons();
     return;
   }
   const runs = getFilteredRuns();
-  els.favoriteSortButton.textContent = state.favoriteSort ? "Favorites First" : "Default Sort";
+  els.favoriteSortButton.textContent = state.favoriteSort ? "★ First: On" : "★ First: Off";
   updateGroupFilterButtons();
 
   for (const run of runs) {
@@ -3685,13 +3705,20 @@ function getVisibleMainImages(run) {
   });
 }
 
+function isTimeOnlyRun(run) {
+  return !!run && !(run.primary_images?.length || run.hidden_images?.length || run.hyperspectral?.length)
+    && (run.spectra || []).some((item) => item.measurement_kind === "time_resolved");
+}
+
 function selectRun(runId) {
+  saveCurveView();
   snapshotCurrentRunHyperSettings();
   snapshotCurrentRunHyperClickedTraces();
   snapshotCurrentRunSpectraSettings();
   snapshotCurrentRunSelections();
   clearCurrentSpectraPayloadCache();
-  const targetTab = state.selectedTab && els.tabPanels[state.selectedTab] ? state.selectedTab : "overview";
+  const targetRun = state.summary?.runs.find((item) => item.id === runId);
+  const targetTab = isTimeOnlyRun(targetRun) ? "spectra" : state.selectedTab && els.tabPanels[state.selectedTab] ? state.selectedTab : "overview";
   state.selectedRunId = runId;
   state.selectedTab = targetTab;
   pushRecentRun(runId);
@@ -3922,8 +3949,146 @@ function getHyperRenderSize(current, fallbackWidth = 960, fallbackHeight = 280) 
   return { width, height };
 }
 
+const curveModeMemory = new Map();
+let activeCurveKind = "spectrum";
+let activeCurveRunKey = "";
+const curveKindSelect = document.getElementById("curve-kind");
+function curveKind(record) { return record?.measurement_kind || "spectrum"; }
+function curveRecords(run) { return (run?.spectra || []).filter((item) => curveKind(item) === activeCurveKind); }
+function curveAxisLabel() { return state.curveAxisLabel || (activeCurveKind === "time_resolved" ? "Delay (ps)" : activeCurveKind === "time_series" ? "Time (s)" : "Wavenumber (cm-1)"); }
+function curveAxisUnit() { return state.curveAxisUnit ?? (activeCurveKind === "time_resolved" ? "ps" : activeCurveKind === "time_series" ? "s" : "cm-1"); }
+function usesCommonTimeGrid() {
+  return activeCurveKind === "time_resolved" && document.getElementById("curve-grid-mode").value === "aligned";
+}
+function smoothTimeGrid() {
+  return usesCommonTimeGrid() && document.getElementById("curve-grid-smooth").checked;
+}
+
+// Keep invalid time points as gaps; never extrapolate beyond a measured range.
+function alignTimeBundles(bundles, requestedStep = 0) {
+  const prepared = bundles.map((bundle) => {
+    const grouped = new Map();
+    bundle.x.forEach((x, i) => {
+      if (!Number.isFinite(x)) return;
+      if (!grouped.has(x)) grouped.set(x, []);
+      if (Number.isFinite(bundle.y[i])) grouped.get(x).push(bundle.y[i]);
+    });
+    const x = [...grouped.keys()].sort((a, b) => a - b);
+    const y = x.map((t) => { const v = grouped.get(t); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN; });
+    if (x.length < 2) throw new Error("Each curve needs at least two distinct times. Use Original samples.");
+    const steps = x.slice(1).map((t, i) => t - x[i]).sort((a, b) => a - b);
+    const mid = Math.floor(steps.length / 2);
+    const median = steps.length % 2 ? steps[mid] : (steps[mid - 1] + steps[mid]) / 2;
+    return { ...bundle, x, y, median };
+  });
+  const start = Math.max(...prepared.map((b) => b.x[0]));
+  const end = Math.min(...prepared.map((b) => b.x[b.x.length - 1]));
+  const step = requestedStep || Math.max(...prepared.map((b) => b.median));
+  if (!Number.isFinite(step) || step <= 0) throw new Error("Step must be a positive number.");
+  const count = Math.floor((end - start) / step + 1e-10) + 1;
+  if (count < 2) throw new Error("No shared interval with two grid points. Reduce Step or use Original samples.");
+  if (count * prepared.length > 1000000) throw new Error("Grid too large. Increase Step.");
+  const grid = Array.from({ length: count }, (_, i) => start + i * step);
+  const result = prepared.map((bundle) => {
+    let j = 0;
+    const y = grid.map((t) => {
+      while (j + 1 < bundle.x.length && bundle.x[j + 1] < t) j++;
+      if (t === bundle.x[j]) return bundle.y[j];
+      if (t === bundle.x[j + 1]) return bundle.y[j + 1];
+      if (j + 1 >= bundle.x.length || !Number.isFinite(bundle.y[j]) || !Number.isFinite(bundle.y[j + 1])) return NaN;
+      const fraction = (t - bundle.x[j]) / (bundle.x[j + 1] - bundle.x[j]);
+      return bundle.y[j] + fraction * (bundle.y[j + 1] - bundle.y[j]);
+    });
+    return { label: bundle.label, x: grid, y };
+  });
+  return { bundles: result, step, count };
+}
+
+function smoothFiniteTimeSegments(values, windowSize, polyOrder) {
+  const result = values.slice();
+  const window = windowSize % 2 === 0 ? windowSize + 1 : windowSize;
+  for (let start = 0; start < values.length;) {
+    if (!Number.isFinite(values[start])) { start++; continue; }
+    let end = start;
+    while (end < values.length && Number.isFinite(values[end])) end++;
+    if (end - start >= window) {
+      const smoothed = savitzkyGolay(values.slice(start, end), window, polyOrder);
+      smoothed.forEach((value, i) => { result[start + i] = value; });
+    }
+    start = end;
+  }
+  return result;
+}
+
+function saveCurveView() {
+  if (!activeCurveRunKey) return;
+  curveModeMemory.set(`${activeCurveRunKey}:${activeCurveKind}`, {
+    series: state.selectedSeriesName, view: state.spectraPlotView,
+    axes: [els.xMin.value, els.xMax.value, els.yMin.value, els.yMax.value],
+    offset: document.getElementById("curve-time-zero").value,
+  });
+}
+function syncCurveKind(run, requested = null) {
+  const key = `${state.summary?.dataset_dir || ""}:${run?.id || ""}`;
+  const kinds = [...new Set((run?.spectra || []).map(curveKind))];
+  const changedRun = key !== activeCurveRunKey;
+  const next = requested || (!changedRun && kinds.includes(activeCurveKind) ? activeCurveKind : kinds.includes("time_resolved") ? "time_resolved" : kinds[0] || "spectrum");
+  if (changedRun || next !== activeCurveKind) {
+    if (!changedRun) saveCurveView();
+    activeCurveRunKey = key;
+    activeCurveKind = next;
+    const saved = curveModeMemory.get(`${key}:${next}`);
+    state.selectedSeriesName = saved?.series || "";
+    state.spectraPlotView = saved?.view || null;
+    [els.xMin, els.xMax, els.yMin, els.yMax].forEach((input, i) => { input.value = saved?.axes[i] || ""; });
+    document.getElementById("curve-time-zero").value = saved?.offset || "0";
+    state.hoverGuide = null;
+    state.hoverPinnedGuides = [];
+    state.spectraRangeSelection = null;
+    state.curveAxisLabel = null;
+    state.curveAxisUnit = null;
+    if (!saved && !curveRecords(run).some((item) => state.selectedSpectra.has(item.path))) {
+      curveRecords(run).slice(0, 3).forEach((item) => addSelectedSpectrum(item.path));
+    }
+  }
+  if (activeCurveKind !== "spectrum") state.spectraViewMode = "spectra";
+  if (els.plotHeatmapModeButton) {
+    els.plotHeatmapModeButton.disabled = activeCurveKind !== "spectrum";
+    els.plotHeatmapModeButton.title = activeCurveKind !== "spectrum" ? "Time curves retain independent sampling; use overlay view." : "";
+  }
+  curveKindSelect.value = activeCurveKind;
+  [...curveKindSelect.options].forEach((option) => { option.disabled = !kinds.includes(option.value); });
+  document.getElementById("curve-grid-controls").hidden = activeCurveKind !== "time_resolved";
+  document.getElementById("curve-time-controls").hidden = activeCurveKind !== "time_resolved";
+  document.getElementById("curve-kind-note").textContent = activeCurveKind === "time_resolved"
+    ? "Delay in ps · common grid averages repeated times, then interpolates linearly within the shared range. Plot and CSV use the same processing. Signal units unspecified."
+    : activeCurveKind === "time_series" ? "Acquisition time in seconds, as recorded in the file header." : "Spectral axis from file header.";
+}
+curveKindSelect.addEventListener("change", () => {
+  syncCurveKind(getSelectedRun(), curveKindSelect.value);
+  renderAll();
+});
+document.getElementById("curve-time-zero").addEventListener("change", () => {
+  state.spectraPlotView = null;
+  clearAxisInputs(els.xMin, els.xMax, els.yMin, els.yMax);
+  state.hoverGuide = null;
+  state.hoverPinnedGuides = [];
+  state.spectraRangeSelection = null;
+  saveCurveView();
+  renderAll();
+});
+
+["curve-grid-mode", "curve-grid-step", "curve-grid-smooth"].forEach((id) => {
+  document.getElementById(id).addEventListener("change", () => {
+    if (id === "curve-grid-smooth" && smoothTimeGrid() && Number(els.savgolWindow.value) < 3) els.savgolWindow.value = "5";
+    state.spectraPlotView = null;
+    clearAxisInputs(els.xMin, els.xMax, els.yMin, els.yMax);
+    renderAll();
+  });
+});
+
 function getActiveSpectrumRecords(run) {
-  const byPath = new Map(run.spectra.map((item) => [item.path, item]));
+  const byPath = new Map(curveRecords(run).map((item) => [item.path, item]));
   const ordered = [];
   const seen = new Set();
   for (const path of state.selectedSpectraOrder) {
@@ -3933,7 +4098,7 @@ function getActiveSpectrumRecords(run) {
       seen.add(path);
     }
   }
-  for (const item of run.spectra) {
+  for (const item of curveRecords(run)) {
     if (state.selectedSpectra.has(item.path) && !seen.has(item.path)) {
       ordered.push(item);
     }
@@ -4486,7 +4651,7 @@ function createMarkerLayer(run) {
   const selectedOrder = getActiveSpectrumRecords(run).filter((item) => item.position).map((item) => item.path);
   const selectedIndex = new Map(selectedOrder.map((path, index) => [path, index]));
   const selectedColors = getPlotColors(selectedOrder.length);
-  const positioned = run.spectra.filter((item) => item.position);
+  const positioned = curveRecords(run).filter((item) => item.position);
   for (const item of positioned) {
     const marker = document.createElement("button");
     marker.type = "button";
@@ -4729,14 +4894,141 @@ async function populateGalleryPreviewSlot(slotStage, slot, datasetDir = "") {
   }
 }
 
-function openGalleryRun(runId) {
-  state.selectedTab = "overview";
+function openGalleryRun(runId, tab = "overview") {
+  state.selectedTab = tab;
   selectRun(runId);
 }
 
-async function buildGalleryRunCard(run, datasetDir = "") {
+// Gallery display preferences are independent of dataset and analysis settings.
+const galleryLayoutInput = document.getElementById("gallery-layout");
+const gallerySizeInput = document.getElementById("gallery-card-size");
+try {
+  galleryLayoutInput.value = localStorage.getItem("afm-gallery-layout") === "list" ? "list" : "grid";
+  gallerySizeInput.value = localStorage.getItem("afm-gallery-size") || "320";
+} catch (_) { /* Storage may be unavailable in private browser sessions. */ }
+function applyGalleryLayout() {
+  const list = document.getElementById("gallery-browser-list");
+  list.dataset.layout = galleryLayoutInput.value;
+  list.classList.toggle("gallery-compact", Number(gallerySizeInput.value) <= 260);
+  list.style.setProperty("--gallery-card-size", `${gallerySizeInput.value}px`);
+  list.querySelectorAll(".gallery-card-details").forEach((details) => {
+    details.open = galleryLayoutInput.value === "list";
+  });
+}
+[galleryLayoutInput, gallerySizeInput].forEach((input) => input.addEventListener("input", () => {
+  applyGalleryLayout();
+  try {
+    localStorage.setItem("afm-gallery-layout", galleryLayoutInput.value);
+    localStorage.setItem("afm-gallery-size", gallerySizeInput.value);
+  } catch (_) { /* Preferences remain active for this session. */ }
+}));
+const galleryPreviewQueue = [];
+let galleryPreviewWorkers = 0;
+function drainGalleryPreviews() {
+  while (galleryPreviewWorkers < 3 && galleryPreviewQueue.length) {
+    const card = galleryPreviewQueue.shift();
+    if (!card.isConnected) continue;
+    galleryPreviewWorkers++;
+    card.__loadPreviews().finally(() => {
+      galleryPreviewWorkers--;
+      drainGalleryPreviews();
+    });
+  }
+}
+const galleryPreviewObserver = new IntersectionObserver((entries) => {
+  entries.forEach(({ target, isIntersecting }) => {
+    if (!isIntersecting) return;
+    galleryPreviewObserver.unobserve(target);
+    galleryPreviewQueue.push(target);
+  });
+  drainGalleryPreviews();
+}, { rootMargin: "300px" });
+const galleryLightbox = document.getElementById("gallery-lightbox");
+let galleryLightboxRuns = [];
+let galleryLightboxIndex = 0;
+let galleryLightboxChannel = 0;
+let galleryLightboxToken = 0;
+let galleryLightboxReturnFocus = null;
+function openGalleryLightbox(runId, channelIndex = 0) {
+  if (isTimeOnlyRun(state.summary?.runs.find((run) => run.id === runId))) {
+    openGalleryRun(runId);
+    return;
+  }
+  galleryLightboxRuns = getFilteredRuns().slice();
+  galleryLightboxIndex = galleryLightboxRuns.findIndex((run) => run.id === runId);
+  if (galleryLightboxIndex < 0) return;
+  galleryLightboxChannel = channelIndex;
+  galleryLightboxReturnFocus = document.activeElement;
+  galleryLightbox.showModal();
+  void renderGalleryLightbox();
+}
+async function renderGalleryLightbox() {
+  const token = ++galleryLightboxToken;
+  const run = galleryLightboxRuns[galleryLightboxIndex];
+  const slots = getGalleryPreviewSlots(run);
+  galleryLightboxChannel = Math.min(galleryLightboxChannel, Math.max(0, slots.length - 1));
+  const slot = slots[galleryLightboxChannel];
+  document.getElementById("gallery-lightbox-title").textContent = run.id;
+  document.getElementById("gallery-lightbox-meta").textContent = `${run.recorded_at || ""} · ${slot?.channel || "No image"}`;
+  document.getElementById("gallery-lightbox-position").textContent = `${galleryLightboxIndex + 1} / ${galleryLightboxRuns.length}`;
+  document.getElementById("gallery-lightbox-prev").disabled = galleryLightboxIndex === 0;
+  document.getElementById("gallery-lightbox-next").disabled = galleryLightboxIndex === galleryLightboxRuns.length - 1;
+  const channels = document.getElementById("gallery-lightbox-channels");
+  channels.replaceChildren();
+  slots.forEach((entry, index) => {
+    const button = document.createElement("button");
+    button.className = "pill pill-button";
+    button.textContent = entry.channel;
+    button.setAttribute("aria-pressed", String(index === galleryLightboxChannel));
+    button.classList.toggle("active", index === galleryLightboxChannel);
+    button.addEventListener("click", () => { galleryLightboxChannel = index; void renderGalleryLightbox(); });
+    channels.append(button);
+  });
+  const media = document.querySelector("#gallery-lightbox-image .preview-media");
+  media.textContent = slot?.item ? "Loading preview…" : "No preview for this channel";
+  if (!slot?.item) return;
+  try {
+    const { processed, width, height } = await getGalleryProcessedPreview(slot.item, state.summary.dataset_dir);
+    if (token !== galleryLightboxToken || !galleryLightbox.open) return;
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1200 / width, 900 / height);
+    const range = getGalleryRange();
+    renderHeatmapToCanvas(canvas, processed, Math.round(width * scale), Math.round(height * scale), range.low, range.high);
+    media.replaceChildren(canvas);
+  } catch (_) {
+    if (token === galleryLightboxToken) media.textContent = "Preview unavailable. Open Overview to inspect this run.";
+  }
+}
+function stepGalleryLightbox(step) {
+  const index = galleryLightboxIndex + step;
+  if (index < 0 || index >= galleryLightboxRuns.length) return;
+  galleryLightboxIndex = index;
+  void renderGalleryLightbox();
+}
+document.getElementById("gallery-lightbox-close").onclick = () => galleryLightbox.close();
+document.getElementById("gallery-lightbox-prev").onclick = () => stepGalleryLightbox(-1);
+document.getElementById("gallery-lightbox-next").onclick = () => stepGalleryLightbox(1);
+document.getElementById("gallery-lightbox-overview").onclick = () => {
+  const run = galleryLightboxRuns[galleryLightboxIndex];
+  galleryLightbox.close();
+  openGalleryRun(run.id);
+};
+galleryLightbox.addEventListener("close", () => {
+  galleryLightboxToken++;
+  galleryLightboxReturnFocus?.focus({ preventScroll: true });
+});
+galleryLightbox.addEventListener("keydown", (event) => {
+  if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+    event.preventDefault();
+    stepGalleryLightbox(event.key === "ArrowLeft" ? -1 : 1);
+  }
+});
+
+function buildGalleryRunCard(run, datasetDir = "") {
   const card = document.createElement("article");
   card.className = "panel gallery-run-card interactive-card";
+  card.tabIndex = 0;
+  card.setAttribute("aria-label", `Preview ${run.id}`);
   if (run.id === state.selectedRunId) {
     card.classList.add("active");
   }
@@ -4760,7 +5052,7 @@ async function buildGalleryRunCard(run, datasetDir = "") {
   previewStrip.className = "gallery-preview-strip";
   const previewSlots = getGalleryPreviewSlots(run);
   previewStrip.style.setProperty("--gallery-preview-count", String(Math.max(1, previewSlots.length)));
-  previewSlots.forEach((slot) => {
+  previewSlots.forEach((slot, slotIndex) => {
     const slotEl = document.createElement("div");
     slotEl.className = "gallery-preview-slot";
     slotEl.innerHTML = `
@@ -4768,6 +5060,14 @@ async function buildGalleryRunCard(run, datasetDir = "") {
         <div class="preview-media"></div>
       </div>
     `;
+    const label = document.createElement("span");
+    label.className = "gallery-channel-caption";
+    label.textContent = slot.channel;
+    slotEl.appendChild(label);
+    slotEl.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openGalleryLightbox(run.id, slotIndex);
+    });
     previewStrip.appendChild(slotEl);
   });
   previewColumn.append(titleBlock, previewStrip);
@@ -4780,12 +5080,11 @@ async function buildGalleryRunCard(run, datasetDir = "") {
     : "Not available";
   const pixelText = scan.x_pixel && scan.y_pixel ? `${scan.x_pixel} x ${scan.y_pixel}` : "Not available";
   const filesText = `${run.image_count} images • ${run.spectrum_count} spectra • ${run.hyperspectral_count} hyper`;
-  const laserText = scan.laser_wavenumber_cm1 ? `${formatNumber(scan.laser_wavenumber_cm1, 1)} cm-1` : "Not available";
+  const laserText = scan.laser_wavenumber_cm1 ? `${formatNumber(scan.laser_wavenumber_cm1, 1)} cm⁻¹` : "Not available";
   const primaryColumn = document.createElement("div");
   primaryColumn.className = "gallery-meta-column";
   primaryColumn.append(
     createGalleryMetaCell("Pixels", pixelText),
-    createGalleryMetaCell("Laser", laserText),
     createGalleryMetaCell("Scan", scanText)
   );
   const secondaryColumn = document.createElement("div");
@@ -4821,7 +5120,7 @@ async function buildGalleryRunCard(run, datasetDir = "") {
   noteBody.textContent = noteText || "-";
   note.append(noteHead, noteBody);
 
-  secondaryColumn.append(note);
+  note.addEventListener("click", (event) => event.stopPropagation());
   meta.append(primaryColumn, secondaryColumn);
 
   const actions = document.createElement("div");
@@ -4884,15 +5183,47 @@ async function buildGalleryRunCard(run, datasetDir = "") {
     groupButtons.appendChild(button);
   });
 
-  actions.append(favoriteButton, multiButton, groupButtons);
-  card.append(previewColumn, meta, actions);
-  card.addEventListener("click", () => {
-    openGalleryRun(run.id);
+  favoriteButton.textContent = isFavoriteRun(run.id) ? "★ Favorite" : "☆ Favorite";
+  multiButton.textContent = isMultiRunSelected(datasetDir, run.id) ? "✓ In Multi" : "+ Multi";
+  const details = document.createElement("details");
+  details.className = "gallery-card-details";
+  const summary = document.createElement("summary");
+  summary.textContent = "Details & groups";
+  details.append(summary, meta, groupButtons);
+  details.addEventListener("click", (event) => event.stopPropagation());
+  const scanLabel = document.createElement("p");
+  scanLabel.className = "gallery-scan-label muted";
+  scanLabel.textContent = scanText;
+  const overviewButton = document.createElement("button");
+  overviewButton.type = "button";
+  overviewButton.className = "action-button compact-action";
+  const hasSpectra = (run.spectrum_count ?? run.spectra?.length ?? 0) > 0;
+  overviewButton.textContent = hasSpectra ? "Spectra ↗" : "Overview ↗";
+  overviewButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openGalleryRun(run.id, hasSpectra ? "spectra" : "overview");
   });
-
-  await Promise.all(
+  actions.append(favoriteButton, multiButton, overviewButton);
+  const essentials = document.createElement("div");
+  essentials.className = "gallery-card-essentials";
+  const curveCounts = document.createElement("p");
+  curveCounts.className = "gallery-scan-label";
+  curveCounts.textContent = `Spectra ${run.spectrum_count ?? 0} · Hyper ${run.hyperspectral_count ?? 0}`;
+  essentials.append(scanLabel, curveCounts, createGalleryMetaCell("Wavenumber", laserText), note);
+  card.append(previewColumn, essentials, actions, details);
+  card.addEventListener("click", () => {
+    openGalleryLightbox(run.id);
+  });
+  card.addEventListener("keydown", (event) => {
+    if (event.target === card && ["Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      openGalleryLightbox(run.id);
+    }
+  });
+  card.__loadPreviews = () => Promise.all(
     previewSlots.map((slot, index) => populateGalleryPreviewSlot(previewStrip.children[index], slot, datasetDir))
   );
+  previewStrip.querySelectorAll(".preview-media").forEach((media) => { media.textContent = "Loading preview…"; });
   return card;
 }
 
@@ -4923,11 +5254,15 @@ async function renderGalleryBrowserPanel({ scrollToTop = false } = {}) {
   }
 
   els.galleryBrowserList.className = "gallery-browser-list";
+  galleryPreviewObserver.disconnect();
+  galleryPreviewQueue.length = 0;
   els.galleryBrowserList.innerHTML = "";
   const datasetDir = state.summary?.dataset_dir || "";
-  const cards = await Promise.all(runs.map((run) => buildGalleryRunCard(run, datasetDir)));
+  const cards = runs.map((run) => buildGalleryRunCard(run, datasetDir));
   if (requestToken !== state.galleryPanelRequestToken) return;
   els.galleryBrowserList.replaceChildren(...cards);
+  applyGalleryLayout();
+  cards.forEach((card) => galleryPreviewObserver.observe(card));
   if (scrollToTop) {
     els.galleryBrowserList.scrollTop = 0;
   }
@@ -4947,7 +5282,7 @@ function buildMultiFallbackCard(datasetDir, run) {
     );
   }
   if (scan.laser_wavenumber_cm1) {
-    summaryBits.push(`${formatNumber(scan.laser_wavenumber_cm1, 1)} cm-1`);
+    summaryBits.push(`${formatNumber(scan.laser_wavenumber_cm1, 1)} cm⁻¹`);
   }
   summaryBits.push(`Spectra ${run.spectrum_count}`);
   summaryBits.push(`Hyper ${run.hyperspectral_count}`);
@@ -5156,7 +5491,7 @@ async function updateSeriesOptions(run, payloadMap = null, renderToken = state.v
 }
 
 function updateReferenceControls(run) {
-  const allRecords = run?.spectra || [];
+  const allRecords = curveRecords(run);
   const runSettings = run ? getRunScopedValue(state.runSpectraSettings, run.id, state.summary?.dataset_dir || "") || {} : {};
   const previous = String(runSettings.reference_path || els.referenceSelect.value || "");
   const options = ['<option value="">None</option>'];
@@ -5206,7 +5541,7 @@ function setSpectraControlsDisabled(disabled) {
 }
 
 function updateCheckAllButton(run) {
-  const selectable = run ? run.spectra.filter((item) => !isPowerSpectrumRecord(item)) : [];
+  const selectable = run ? curveRecords(run).filter((item) => !isPowerSpectrumRecord(item)) : [];
   const allChecked = selectable.length > 0 && selectable.every((item) => state.selectedSpectra.has(item.path));
   els.checkAllButton.textContent = allChecked ? "Uncheck All" : "Check All";
   els.checkAllButton.disabled = selectable.length === 0;
@@ -5292,7 +5627,7 @@ function clearPlot(message) {
   state.spectraRangeDrag = null;
   state.hoverGuide = null;
   state.hoverPinnedGuides = [];
-  els.plotHover.textContent = "Hover over the plot to read wavenumber.";
+  els.plotHover.textContent = `Hover over the plot to read ${curveAxisLabel()}.`;
   const { width, height } = getOverlayPlotMetrics();
   const ctx = setCanvasSize(els.plotCanvas, width, height);
   fillPlotBackground(ctx, width, height);
@@ -5354,6 +5689,7 @@ function getSpectraHeatmapData(bundles = state.lastPlotExportBundles) {
   if (!Array.isArray(bundles) || !bundles.length) return null;
   const validBundles = bundles.filter((bundle) => Array.isArray(bundle?.x) && Array.isArray(bundle?.y) && bundle.x.length && bundle.y.length);
   if (!validBundles.length) return null;
+  if (activeCurveKind !== "spectrum" && validBundles.some((bundle) => bundle.x.length !== validBundles[0].x.length || bundle.x.some((x, i) => x !== validBundles[0].x[i]))) return null;
   const minLen = Math.min(...validBundles.map((bundle) => Math.min(bundle.x.length, bundle.y.length)));
   if (!Number.isFinite(minLen) || minLen < 1) return null;
   const baseXValues = validBundles[0].x.slice(0, minLen);
@@ -5363,7 +5699,7 @@ function getSpectraHeatmapData(bundles = state.lastPlotExportBundles) {
   let yValues = baseYValues.slice();
   let columnLabels = baseXValues.slice();
   let rowLabels = baseRowLabels.slice();
-  let xLabel = "Wavenumber (cm-1)";
+  let xLabel = curveAxisLabel();
   let yLabel = "Trace index";
   let rawRows = validBundles.map((bundle) => bundle.y.slice(0, minLen).map((value) => Number(value)));
   if (state.spectraHeatmapTranspose) {
@@ -5377,7 +5713,7 @@ function getSpectraHeatmapData(bundles = state.lastPlotExportBundles) {
     columnLabels = baseRowLabels.slice();
     rowLabels = baseXValues.map((value) => formatNumber(value, 2));
     xLabel = "Trace index";
-    yLabel = "Wavenumber (cm-1)";
+    yLabel = curveAxisLabel();
   }
   const zRows =
     state.spectraHeatmapNormalizeAxis === "x"
@@ -6417,15 +6753,15 @@ function updatePlotHoverText() {
   }
   const range = getActiveSpectraRangeSelection();
   if (range) {
-    els.plotHover.textContent = `Range: ${formatNumber(range.start, 2)} - ${formatNumber(range.end, 2)} cm-1`;
+    els.plotHover.textContent = `Range: ${formatNumber(range.start, 2)} - ${formatNumber(range.end, 2)} ${curveAxisUnit()}`;
     return;
   }
   const guide = state.hoverGuide || state.hoverPinnedGuides[state.hoverPinnedGuides.length - 1] || null;
   if (guide && Number.isFinite(guide.xValue)) {
-    const prefix = state.hoverGuide ? "Wavenumber" : `Pinned (${state.hoverPinnedGuides.length})`;
-    els.plotHover.textContent = `${prefix}: ${formatNumber(guide.xValue, 2)} cm-1`;
+    const prefix = state.hoverGuide ? curveAxisLabel() : `Pinned (${state.hoverPinnedGuides.length})`;
+    els.plotHover.textContent = `${prefix}: ${formatNumber(guide.xValue, 2)} ${curveAxisUnit()}`;
   } else {
-    els.plotHover.textContent = "Hover over the plot to read wavenumber.";
+    els.plotHover.textContent = `Hover over the plot to read ${curveAxisLabel()}.`;
   }
 }
 
@@ -6463,12 +6799,13 @@ function clearHyperRangeAndHover() {
 
 function getSpectraStatusText() {
   const bits = [];
+  if (usesCommonTimeGrid()) bits.push("Linear common grid");
   if (els.normalizeToggle.checked) bits.push("Norm");
-  const useRef = !!els.referenceToggle.checked && !!els.referenceSelect.value;
+  const useRef = activeCurveKind !== "time_resolved" && !!els.referenceToggle.checked && !!els.referenceSelect.value;
   if (useRef) bits.push("Ref");
   const sgWindow = Math.max(0, Math.floor(Number(els.savgolWindow.value || 0)));
   const sgPoly = Math.max(0, Math.floor(Number(els.savgolPoly.value || 1)));
-  if (sgWindow >= 2) bits.push(`SG(${sgWindow},${sgPoly})`);
+  if ((activeCurveKind !== "time_resolved" || smoothTimeGrid()) && sgWindow >= 2) bits.push(`SG(${sgWindow},${sgPoly})`);
   if (state.hoverPinnedGuides.length) bits.push(`${state.hoverPinnedGuides.length} pins`);
   return bits.length ? bits.join(" • ") : "Raw";
 }
@@ -6997,14 +7334,7 @@ function drawSimplePlot(canvas, bundles, xLabel = "Wavenumber (cm-1)", options =
   preparedBundles.forEach((bundle, index) => {
     ctx.strokeStyle = toRgba(colors[index % colors.length], lineAlpha);
     ctx.lineWidth = lineWidth;
-    ctx.beginPath();
-    bundle.x.forEach((xValue, pointIndex) => {
-      const x = geometry.xToPx(xValue);
-      const y = geometry.yToPx(bundle.y[pointIndex]);
-      if (pointIndex === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
+    drawPolylineWithNaNGaps(ctx, bundle.x, bundle.y, geometry.xToPx, geometry.yToPx);
   });
   ctx.restore();
 
@@ -7097,7 +7427,7 @@ function drawOverlayPlot(seriesBundles, selectedSeriesName) {
     .filter((guide) => guide && Number.isFinite(guide.xValue))
     .map((guide) => ({
       xValue: Math.max(geometry.xMin, Math.min(geometry.xMax, guide.xValue)),
-      label: `${formatNumber(Math.max(geometry.xMin, Math.min(geometry.xMax, guide.xValue)), 2)} cm-1`,
+      label: `${formatNumber(Math.max(geometry.xMin, Math.min(geometry.xMax, guide.xValue)), 2)} ${curveAxisUnit()}`,
     }));
 
   ctx.strokeStyle = uiColors.axis;
@@ -7115,22 +7445,18 @@ function drawOverlayPlot(seriesBundles, selectedSeriesName) {
   seriesBundles.forEach((bundle, index) => {
     ctx.strokeStyle = toRgba(colors[index % colors.length], lineAlpha);
     ctx.lineWidth = lineWidth;
-    ctx.beginPath();
-    bundle.x.forEach((xValue, pointIndex) => {
-      const x = geometry.xToPx(xValue);
-      const y = geometry.yToPx(bundle.y[pointIndex]);
-      if (pointIndex === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
+    drawPolylineWithNaNGaps(ctx, bundle.x, bundle.y, geometry.xToPx, geometry.yToPx);
   });
   ctx.restore();
 
+  if (activeCurveKind === "time_resolved" && geometry.xMin <= 0 && geometry.xMax >= 0) {
+    drawPlotGuides(ctx, geometry, uiColors, { pinnedGuides: [{ xValue: 0, label: "0 ps" }] });
+  }
   if (els.showGuideLine.checked) {
     drawPlotGuides(ctx, geometry, uiColors, {
       pinnedGuides: state.hoverPinnedGuides,
       guideX: state.hoverGuide?.xValue,
-      guideLabel: state.hoverGuide ? `${formatNumber(state.hoverGuide.xValue, 2)} cm-1` : "",
+      guideLabel: state.hoverGuide ? `${formatNumber(state.hoverGuide.xValue, 2)} ${curveAxisUnit()}` : "",
     });
   }
   drawRangeSelectionOverlay(ctx, geometry, getActiveSpectraRangeSelection());
@@ -7139,7 +7465,7 @@ function drawOverlayPlot(seriesBundles, selectedSeriesName) {
   ctx.font = "12px Menlo, Consolas, monospace";
   ctx.fillStyle = uiColors.text;
   ctx.fillText(`${selectedSeriesName} • ${seriesBundles.length} trace(s)`, padding.left, 14);
-  ctx.fillText("Wavenumber (cm-1)", width / 2 - 52, height - 8);
+  ctx.fillText(curveAxisLabel(), width / 2 - 52, height - 8);
   const tickCount = 5;
   for (let i = 0; i <= tickCount; i += 1) {
     const t = i / tickCount;
@@ -7167,6 +7493,10 @@ function drawOverlayPlot(seriesBundles, selectedSeriesName) {
   return geometry;
 }
 
+function markerChannelKey(item) {
+  return item ? JSON.stringify([item.display_name || item.name, item.direction || ""]) : "";
+}
+
 function updateMarkerChannelOptions(run) {
   const previous = state.selectedMarkerImagePath;
   const options = run?.images || [];
@@ -7183,8 +7513,16 @@ function updateMarkerChannelOptions(run) {
       return `<option value="${item.path}">${label}</option>`;
     })
     .join("");
-  const fallback = getVisibleMainImages(run)[0]?.path || run.primary_images[0]?.path || options[0].path;
-  const next = options.some((item) => item.path === previous) ? previous : fallback;
+  // Persist the user's channel choice separately from each run's file path.
+  // A missing channel may fall back without replacing that preference.
+  if (!state.preferredMarkerChannel) {
+    state.preferredMarkerChannel = markerChannelKey(options.find((item) => item.path === previous));
+  }
+  const preferred = options.find((item) => markerChannelKey(item) === state.preferredMarkerChannel);
+  const topography = options.filter((item) => /^Topography(?:Fwd|Bwd)?$/i.test(item.display_name || item.name || ""));
+  const fallback = topography.find((item) => item.direction === "Fwd") || topography[0]
+    || getVisibleMainImages(run)[0] || run.primary_images[0] || options[0];
+  const next = (preferred || fallback).path;
   state.selectedMarkerImagePath = next;
   els.markerChannelSelect.value = next;
 }
@@ -7278,9 +7616,9 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
   const normalize = els.normalizeToggle.checked;
   const savgolWindow = Math.max(0, Math.floor(Number(els.savgolWindow.value || 0)));
   const savgolPoly = Math.max(0, Math.floor(Number(els.savgolPoly.value || 1)));
-  const useReference = !!els.referenceToggle.checked && !!els.referenceSelect.value;
+  const useReference = activeCurveKind !== "time_resolved" && !!els.referenceToggle.checked && !!els.referenceSelect.value;
   const referenceOffset = Number(els.referenceOffset.value || 0);
-  const bundles = [];
+  let bundles = [];
   state.lastPlotExportBundles = [];
   state.lastPlotBaseBundles = [];
   let referenceY = null;
@@ -7291,8 +7629,7 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
       if (renderToken !== state.viewRenderToken) return;
       const chosen =
         payload.series.find((series) => series.name === state.selectedSeriesName) ||
-        payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) ||
-        payload.series[0];
+        (activeCurveKind === "time_resolved" ? null : payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) || payload.series[0]);
       if (chosen) {
         referenceY = chosen.values.slice();
       }
@@ -7308,31 +7645,59 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
       if (!payload) continue;
       const chosen =
         payload.series.find((series) => series.name === state.selectedSeriesName) ||
-        payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) ||
-        payload.series[0];
+        (activeCurveKind === "time_resolved" ? null : payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) || payload.series[0]);
 
       if (!chosen || !payload.rows.length) continue;
 
-      let xValues = payload.rows.map((row) => row[0]);
-      let yValues = chosen.values.slice();
+      state.curveAxisLabel = payload.x_label || curveAxisLabel();
+      state.curveAxisUnit = payload.x_unit ?? curveAxisUnit();
+      const shift = activeCurveKind === "time_resolved" ? Number(document.getElementById("curve-time-zero").value || 0) : 0;
+      let xValues = payload.rows.map((row) => row[payload.x_index || 0] - (Number.isFinite(shift) ? shift : 0));
+      let yValues = chosen.values.map((value, i) => activeCurveKind === "time_resolved" && chosen.valid?.[i] === false ? NaN : value);
       // Reference division first, then smoothing, then normalization.
       if (useReference && referenceY?.length) {
         const length = Math.min(xValues.length, yValues.length, referenceY.length);
         xValues = xValues.slice(0, length);
         yValues = yValues.slice(0, length).map((value, i) => value / (referenceY[i] + referenceOffset));
       }
-      if (savgolWindow >= 2) {
+      if (activeCurveKind !== "time_resolved" && savgolWindow >= 2) {
         yValues = savitzkyGolay(yValues, savgolWindow, savgolPoly);
       }
-      if (normalize) {
+      if (normalize && !usesCommonTimeGrid()) {
         yValues = normalizeSeries(yValues);
       }
+      if (!yValues.some(Number.isFinite)) continue;
       const processed = { label: record.name, x: xValues, y: yValues.slice() };
       bundles.push(processed);
       state.lastPlotExportBundles.push(processed);
     } catch (error) {
       console.warn("Failed to render spectrum", record.path, error);
     }
+  }
+
+  const gridStatus = document.getElementById("curve-grid-status");
+  gridStatus.textContent = "";
+  if (usesCommonTimeGrid() && bundles.length) {
+    try {
+      const entered = document.getElementById("curve-grid-step").value;
+      const requested = entered === "" ? 0 : Number(entered);
+      if (entered !== "" && (!Number.isFinite(requested) || requested <= 0)) throw new Error("Step must be positive, or blank for Auto.");
+      const aligned = alignTimeBundles(bundles, requested);
+      if (smoothTimeGrid() && (savgolWindow < 3 || savgolPoly >= (savgolWindow % 2 ? savgolWindow : savgolWindow + 1))) throw new Error("SavGol requires Window ≥ 3 and Poly < Window (even windows round up).");
+      bundles = aligned.bundles.map((bundle) => {
+        let y = smoothTimeGrid() ? smoothFiniteTimeSegments(bundle.y, savgolWindow, savgolPoly) : bundle.y;
+        if (normalize) y = normalizeSeries(y);
+        return { ...bundle, y };
+      });
+      gridStatus.textContent = `Δt ${aligned.step.toPrecision(6)} ps · ${aligned.count} points · duplicate mean · linear${smoothTimeGrid() ? " · SavGol (short valid segments unchanged)" : ""}`;
+      state.lastPlotExportBundles = bundles;
+    } catch (error) {
+      clearPlot(error.message);
+      gridStatus.textContent = error.message;
+      return;
+    }
+  } else if (activeCurveKind === "time_resolved") {
+    gridStatus.textContent = "Original samples · no interpolation or SavGol";
   }
 
   if (!bundles.length) {
@@ -7342,7 +7707,7 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
   if (renderToken !== state.viewRenderToken) return;
 
   els.plotTitle.textContent = "Overlay Plot";
-  state.lastPlotBaseSubtitle = `${bundles.length} files • ${state.selectedSeriesName}`;
+  state.lastPlotBaseSubtitle = `${bundles.length} files • ${state.selectedSeriesName} • ${curveAxisLabel()}${activeCurveKind === "time_resolved" ? " • t₀ shift " + document.getElementById("curve-time-zero").value + " ps" : ""}`;
   els.plotSubtitle.textContent = `${state.lastPlotBaseSubtitle} • ${getSpectraStatusText()}`;
   state.lastPlotBaseBundles = bundles;
   state.lastPlotSeriesName = state.selectedSeriesName;
@@ -7350,7 +7715,36 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
   renderSpectraPlotFromState();
 }
 
+function renderDelaySamplingReport(payloads) {
+  const report = document.getElementById("delay-sampling-report");
+  const entries = [...payloads.entries()].filter(([, payload]) => payload.delay_diagnostics);
+  report.hidden = activeCurveKind !== "time_resolved" || !entries.length;
+  const body = report.querySelector("div");
+  body.replaceChildren();
+  if (report.hidden) return;
+  const duplicates = entries.reduce((total, [, p]) => total + p.delay_diagnostics.duplicate_extra_count, 0);
+  const reversals = entries.reduce((total, [, p]) => total + p.delay_diagnostics.reversal_data_rows.length, 0);
+  report.querySelector("summary").textContent = `Sampling checks · ${entries.length} curves · ${duplicates} repeated samples · ${reversals} direction changes (original samples retained)`;
+  for (const [path, payload] of entries) {
+    const d = payload.delay_diagnostics;
+    const title = document.createElement("strong");
+    title.textContent = path;
+    const text = document.createElement("p");
+    const step = (value) => value == null ? "—" : Number(value).toPrecision(5);
+    const invalid = payload.series.map((series) => `${series.name}: ${(series.valid || []).filter((flag) => !flag).length}`).join(", ");
+    text.textContent = `${d.point_count} samples / ${d.unique_delay_count} distinct delays · ${d.direction}. Nonzero |Δt| min / median / max: ${step(d.step_min_ps)} / ${step(d.step_median_ps)} / ${step(d.step_max_ps)} ps (${d.uniform_nonzero_spacing ? "uniform" : "nonuniform"}). Trailing repeated samples: ${d.trailing_duplicate_extra_count}. Invalid signals: ${invalid}. Position → Delay: ${d.conversion_max_error_ps == null ? "calibration unavailable" : d.conversion_mismatch_data_rows.length ? "MISMATCH at data rows " + d.conversion_mismatch_data_rows.join(", ") : "consistent (max error " + d.conversion_max_error_ps.toExponential(2) + " ps)"}. Recorded row count: ${d.point_count_matches == null ? "not declared" : d.point_count_matches ? "matches header" : "MISMATCH (header " + d.declared_point_count + ")"}.`;
+    body.append(title, text);
+    if (d.duplicate_groups.length || d.reversal_data_rows.length) {
+      const locations = document.createElement("p");
+      locations.textContent = `Repeated delays (1-based data rows): ${d.duplicate_groups.map((group) => `${group.delay_ps} ps → ${group.data_rows.join(", ")}`).join("; ") || "none"}. Direction changes at rows: ${d.reversal_data_rows.join(", ") || "none"}.`;
+      body.append(locations);
+    }
+  }
+}
+
 async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
+  syncCurveKind(run);
+  renderDelaySamplingReport(new Map());
   els.spectrumList.innerHTML = "";
   if (!run || !run.spectra.length) {
     updateMarkerChannelOptions(run);
@@ -7377,10 +7771,10 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   els.spectrumList.className = "spectrum-list compact-list";
   updateMarkerChannelOptions(run);
   updateCheckAllButton(run);
-  const regularSpectra = run.spectra.filter((item) => !isPowerSpectrumRecord(item));
-  const powerSpectra = run.spectra.filter((item) => isPowerSpectrumRecord(item));
+  const regularSpectra = curveRecords(run).filter((item) => !isPowerSpectrumRecord(item));
+  const powerSpectra = curveRecords(run).filter((item) => isPowerSpectrumRecord(item));
   if (regularSpectra.length) {
-    appendSpectrumSectionTitle(els.spectrumList, "Spectra");
+    appendSpectrumSectionTitle(els.spectrumList, activeCurveKind === "time_resolved" ? "Time-resolved curves" : activeCurveKind === "time_series" ? "Time traces (s)" : "Spectra");
     for (const item of regularSpectra) appendSpectrumRow(els.spectrumList, item);
   }
   if (powerSpectra.length) {
@@ -7390,9 +7784,19 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
 
   const selectedPayloads = await loadSelectedSpectraPayloads(run, renderToken);
   if (renderToken !== state.viewRenderToken) return;
+  renderDelaySamplingReport(selectedPayloads);
   await updateSeriesOptions(run, selectedPayloads, renderToken);
   if (renderToken !== state.viewRenderToken) return;
   updateReferenceControls(run);
+  if (activeCurveKind === "time_resolved") {
+    els.referenceToggle.disabled = true;
+    els.referenceSelect.disabled = true;
+    els.referenceOffset.disabled = true;
+    els.savgolWindow.disabled = !smoothTimeGrid();
+    els.savgolPoly.disabled = !smoothTimeGrid();
+    document.getElementById("curve-grid-smooth").disabled = !usesCommonTimeGrid();
+    document.getElementById("curve-grid-step").disabled = !usesCommonTimeGrid();
+  }
   await renderMarkerImage(run, renderToken);
   if (renderToken !== state.viewRenderToken) return;
   await renderSpectraPlot(run, renderToken, selectedPayloads);
@@ -7424,8 +7828,33 @@ async function exportCurrentPlotCsv(button = null) {
   }
   const bundles = state.lastPlotExportBundles.length ? state.lastPlotExportBundles : state.lastPlotBundles;
   if (!bundles.length) return;
+  if (activeCurveKind !== "spectrum") {
+    // Outer-align exact recorded times. Repeated times occupy separate rows,
+    // matched by occurrence within each trace, without averaging or interpolation.
+    const times = new Map();
+    const columns = bundles.map((bundle) => {
+      const samples = new Map();
+      bundle.x.forEach((time, i) => {
+        if (!Number.isFinite(time)) return;
+        if (!samples.has(time)) samples.set(time, []);
+        samples.get(time).push(Number.isFinite(bundle.y[i]) ? bundle.y[i] : "");
+        times.set(time, Math.max(times.get(time) || 0, samples.get(time).length));
+      });
+      return samples;
+    });
+    const csvCell = (value) => `"${String(value).replace(/"/g, '\"\"')}"`;
+    const header = [activeCurveKind === "time_resolved" ? "time (ps)" : "time (s)", ...bundles.map((bundle) => bundle.label)];
+    const lines = [header.map(csvCell).join(",")];
+    for (const time of [...times.keys()].sort((a, b) => a - b)) {
+      for (let occurrence = 0; occurrence < times.get(time); occurrence++) {
+        lines.push([time, ...columns.map((samples) => samples.get(time)?.[occurrence] ?? "")].join(","));
+      }
+    }
+    await exportCsvLines(lines, `${sanitizeDownloadPart(state.selectedRunId, "curves")}_${activeCurveKind}.csv`, button);
+    return;
+  }
   const maxLen = Math.max(...bundles.map((bundle) => bundle.x.length));
-  const header = ["Wavenumber", ...bundles.map((bundle) => bundle.label.replace(/^PtSe\d+_?/, ""))];
+  const header = [curveAxisLabel(), ...bundles.map((bundle) => bundle.label.replace(/^PtSe\d+_?/, ""))];
   const lines = [header.join(",")];
   for (let i = 0; i < maxLen; i += 1) {
     const firstX = bundles[0].x[i] ?? "";
@@ -7445,7 +7874,7 @@ async function exportCurrentPlotCsv(button = null) {
 function toggleCheckAllRegularSpectra() {
   const run = getSelectedRun();
   if (!run) return;
-  const selectable = run.spectra.filter((item) => !isPowerSpectrumRecord(item));
+  const selectable = curveRecords(run).filter((item) => !isPowerSpectrumRecord(item));
   if (!selectable.length) return;
   const allChecked = selectable.every((item) => state.selectedSpectra.has(item.path));
   if (allChecked) {
@@ -8138,7 +8567,7 @@ async function renderAll() {
     );
   }
   if (scan.laser_wavenumber_cm1) {
-    summaryBits.push(`${formatNumber(scan.laser_wavenumber_cm1, 1)} cm-1`);
+    summaryBits.push(`${formatNumber(scan.laser_wavenumber_cm1, 1)} cm⁻¹`);
   }
   summaryBits.push(`Spectra ${run.spectrum_count}`);
   summaryBits.push(`Hyper ${run.hyperspectral_count}`);
@@ -8183,6 +8612,11 @@ function bindEvents() {
     }
   });
 
+  document.getElementById("run-sort-order").addEventListener("change", (event) => {
+    state.runSortOrder = event.target.value;
+    saveSessionState();
+    refreshRunBrowserViews({ scrollToTop: true });
+  });
   els.favoriteSortButton.addEventListener("click", () => {
     state.favoriteSort = !state.favoriteSort;
     refreshRunBrowserViews({ scrollToTop: true });
@@ -8596,8 +9030,9 @@ function bindEvents() {
   });
   els.markerChannelSelect.addEventListener("change", async () => {
     state.selectedMarkerImagePath = els.markerChannelSelect.value;
-    saveSessionState();
     const run = getSelectedRun();
+    state.preferredMarkerChannel = markerChannelKey(run?.images.find((item) => item.path === state.selectedMarkerImagePath));
+    saveSessionState();
     if (run) await renderMarkerImage(run);
   });
   els.overviewAutoContrast.addEventListener("click", async () => {
@@ -9251,7 +9686,7 @@ function bindEvents() {
     const xValue = Math.max(geometry.xMin, Math.min(geometry.xMax, geometry.invX(point.x)));
     state.hoverPinnedGuides.push({
       xValue,
-      label: `${formatNumber(xValue, 2)} cm-1`,
+      label: `${formatNumber(xValue, 2)} ${curveAxisUnit()}`,
     });
     updatePlotHoverText();
     scheduleSpectraPlotRender();
@@ -9263,6 +9698,7 @@ function bindEvents() {
   });
   resizeObserver.observe(els.plotResizer);
   document.addEventListener("keydown", async (event) => {
+    if (document.getElementById("gallery-lightbox")?.open) return;
     if (shouldHandleHyperSliceKey(event)) {
       event.preventDefault();
       queueHyperSliceNavigation(event.key === "ArrowRight" ? 1 : -1);

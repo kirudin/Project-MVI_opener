@@ -1,0 +1,17 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const source=fs.readFileSync('viewer_static/app.js','utf8');
+const c={}; vm.createContext(c);
+vm.runInContext(source.slice(source.indexOf('function alignTimeBundles('),source.indexOf('function saveCurveView(')),c);
+const b=(x,y)=>({label:'test',x,y});
+const r=c.alignTimeBundles([b([2,0,1,1],[4,0,1,3]),b([0.5,1.5,2.5],[1,3,5])],0.5);
+assert.deepEqual(Array.from(r.bundles[0].x),[0.5,1,1.5,2]);
+assert.deepEqual(Array.from(r.bundles[0].y),[1,2,3,4]);
+assert.deepEqual(Array.from(r.bundles[1].y),[1,2,3,4]);
+assert.equal(c.alignTimeBundles([b([0,1,2],[0,1,2]),b([0,2,4],[0,2,4])]).step,2);
+assert.throws(()=>c.alignTimeBundles([b([0,1],[0,1]),b([3,4],[3,4])]),/shared interval/);
+assert.throws(()=>c.alignTimeBundles([b([0,1],[0,1])],1e-9),/large/);
+const gaps=c.alignTimeBundles([b([0,1,2],[0,NaN,2])],0.5).bundles[0].y;
+assert.ok(Number.isNaN(gaps[1]) && Number.isNaN(gaps[2]) && Number.isNaN(gaps[3]));
+let calls=0;c.savitzkyGolay=(v)=>{calls++;return v.map(()=>9);};
+assert.deepEqual(Array.from(c.smoothFiniteTimeSegments([1,2,3,NaN,4,5],3,1)),[9,9,9,NaN,4,5]);assert.equal(calls,1);
+console.log('PASS: common overlap, duplicate means, linear interpolation, automatic spacing, invalid gaps, grid bounds, segmented smoothing.');

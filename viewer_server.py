@@ -8,6 +8,7 @@ import json
 import math
 import re
 import struct
+import statistics
 import subprocess
 import sys
 import threading
@@ -385,6 +386,7 @@ def set_data_dir(path: Path) -> None:
     load_run_metadata.cache_clear()
     load_int_values.cache_clear()
     parse_text_table.cache_clear()
+    read_curve_header.cache_clear()
     metadata_run_ids.cache_clear()
     SUMMARY_CACHE_KEY = None
     SUMMARY_CACHE_VALUE = None
@@ -1031,11 +1033,96 @@ def parse_hyperspectral_line_traces(path: Path, start_x: int, start_y: int, end_
 
 
 @lru_cache(maxsize=512)
+def read_curve_header(path: Path) -> tuple[dict, list[str]]:
+    metadata = {}
+    headers = []
+    with path.open(encoding="latin-1", errors="replace") as stream:
+        for raw in stream:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(";"):
+                key, sep, value = line[1:].partition(":")
+                if sep:
+                    metadata[key.strip()] = value.strip()
+                continue
+            parts = split_row(line)
+            if not all(is_numeric_token(token) for token in parts):
+                headers = [token.lstrip("#").strip() for token in parts]
+            break
+    return metadata, headers
+
+
+def curve_axis(headers: list[str]) -> dict:
+    first = headers[0] if headers else "Index"
+    if first.lower() == "delay (ps)":
+        return {"measurement_kind": "time_resolved", "x_label": "Delay (ps)", "x_unit": "ps"}
+    if first.lower() in ("s", "time (s)", "time(s)"):
+        return {"measurement_kind": "time_series", "x_label": "Time (s)", "x_unit": "s"}
+    return {"measurement_kind": "spectrum", "x_label": first, "x_unit": "cm-1" if first.lower() in ("cm-1", "1/cm", "wavenumber", "wavenumber (cm-1)", "wavenumber (1/cm)") else ""}
+
+
+def diagnose_delay_sampling(headers: list[str], rows: list[list[float]], metadata: dict) -> dict:
+    """Describe recorded sampling without sorting, merging or resampling observations."""
+    x = [row[0] for row in rows]
+    by_delay: dict[float, list[int]] = {}
+    for index, value in enumerate(x, 1):
+        by_delay.setdefault(value, []).append(index)
+    groups = [{"delay_ps": value, "data_rows": indices}
+              for value, indices in by_delay.items() if len(indices) > 1]
+    deltas = [b - a for a, b in zip(x, x[1:])]
+    nonzero = [abs(value) for value in deltas if value != 0]
+    median = statistics.median(nonzero) if nonzero else None
+    previous_sign = 0
+    reversal_rows = []
+    for index, delta in enumerate(deltas, 2):
+        sign = 1 if delta > 0 else -1 if delta < 0 else 0
+        if sign and previous_sign and sign != previous_sign:
+            reversal_rows.append(index)
+        if sign:
+            previous_sign = sign
+    tail = 0
+    if x:
+        for value in reversed(x[:-1]):
+            if value != x[-1]:
+                break
+            tail += 1
+    conversion_error = None
+    conversion_mismatch_rows = []
+    zero = parse_float(metadata.get("Time zero (um)"), float("nan"))
+    scale = parse_float(metadata.get("um per ps"), float("nan"))
+    if "Position (um)" in headers and math.isfinite(zero) and math.isfinite(scale) and scale > 0:
+        pos = headers.index("Position (um)")
+        errors = [abs(row[0] - (row[pos] - zero) / scale) for row in rows]
+        conversion_error = max(errors, default=0)
+        conversion_mismatch_rows = [i for i, error in enumerate(errors, 1) if error > 1e-6]
+    declared_count = parse_int(metadata.get("Actual data points"), -1)
+    return {
+        "point_count": len(x), "unique_delay_count": len(by_delay),
+        "duplicate_extra_count": len(x) - len(by_delay), "duplicate_groups": groups,
+        "trailing_duplicate_extra_count": tail,
+        "direction": "mixed" if reversal_rows else "increasing" if any(d > 0 for d in deltas) else "decreasing" if any(d < 0 for d in deltas) else "constant",
+        "reversal_data_rows": reversal_rows,
+        "step_min_ps": min(nonzero) if nonzero else None,
+        "step_median_ps": median, "step_max_ps": max(nonzero) if nonzero else None,
+        "uniform_nonzero_spacing": bool(nonzero) and all(abs(step - median) <= max(1e-8, median * 1e-6) for step in nonzero),
+        "conversion_max_error_ps": conversion_error,
+        "conversion_mismatch_data_rows": conversion_mismatch_rows,
+        "declared_point_count": declared_count if declared_count >= 0 else None,
+        "point_count_matches": declared_count == len(x) if declared_count >= 0 else None,
+    }
+
+
+@lru_cache(maxsize=512)
 def parse_text_table(path: Path) -> dict:
     lines = [line.strip() for line in path.read_text(encoding="latin-1", errors="ignore").splitlines() if line.strip()]
     if not lines:
         return {"headers": [], "rows": [], "series": [], "preferred_series": [], "x_index": 0}
 
+    metadata, _ = read_curve_header(path)
+    lines = [line for line in lines if not line.startswith(";")]
+    if not lines:
+        return {"headers": [], "rows": [], "series": [], "preferred_series": [], "x_index": 0}
     first = split_row(lines[0])
     header_present = not all(is_numeric_token(token) for token in first)
     headers: list[str] = []
@@ -1047,8 +1134,13 @@ def parse_text_table(path: Path) -> dict:
     else:
         data_lines = lines
 
-    for line in data_lines:
+    delay_table = bool(headers) and curve_axis(headers)["measurement_kind"] == "time_resolved"
+    for data_line_number, line in enumerate(data_lines, 1):
+        if delay_table and line.startswith("#"):
+            continue
         parts = split_row(line)
+        if delay_table and (len(parts) != len(headers) or not all(is_numeric_token(token) for token in parts)):
+            raise ValueError(f"{path.name}: malformed delay row {data_line_number}; expected {len(headers)} numeric columns")
         if not parts:
             continue
         numeric: list[float] = []
@@ -1058,6 +1150,8 @@ def parse_text_table(path: Path) -> dict:
                 break
             numeric.append(float(token))
         if numeric:
+            if delay_table and (not math.isfinite(numeric[0]) or ("Position (um)" in headers and not math.isfinite(numeric[headers.index("Position (um)")]))):
+                raise ValueError(f"{path.name}: non-finite delay/position at data row {data_line_number}")
             rows.append(numeric)
 
     if rows and not headers:
@@ -1076,12 +1170,20 @@ def parse_text_table(path: Path) -> dict:
         series = [{"name": headers[1], "index": 1, "values": [row[1] for row in data_rows]}]
         return {"headers": headers, "rows": data_rows, "series": series, "preferred_series": [headers[1]], "x_index": 0}
 
+    axis = curve_axis(headers)
     series = []
     preferred_series = []
     for index in range(1, column_count):
         name = headers[index]
         values = [row[index] for row in trimmed_rows]
-        series.append({"name": name, "index": index, "values": values})
+        if axis["measurement_kind"] == "time_resolved" and (name.lower().startswith("valid:") or name == "Position (um)"):
+            continue
+        valid_name = f"Valid:{name}"
+        valid_index = headers.index(valid_name) if valid_name in headers else None
+        valid = [row[valid_index] == 1 for row in trimmed_rows] if valid_index is not None else [True] * len(values)
+        if axis["measurement_kind"] == "time_resolved":
+            valid = [flag and math.isfinite(value) for flag, value in zip(valid, values)]
+        series.append({"name": name, "index": index, "values": [value if math.isfinite(value) else None for value in values] if delay_table else values, "valid": valid})
         if not name.lower().startswith("valid:"):
             preferred_series.append(name)
 
@@ -1089,8 +1191,11 @@ def parse_text_table(path: Path) -> dict:
         preferred_series = [series[0]["name"]] if series else []
 
     return {
+        **axis,
+        "metadata": metadata,
+        "delay_diagnostics": diagnose_delay_sampling(headers, trimmed_rows, metadata) if axis["measurement_kind"] == "time_resolved" else None,
         "headers": headers,
-        "rows": trimmed_rows,
+        "rows": [[value if math.isfinite(value) else None for value in row] for row in trimmed_rows] if delay_table else trimmed_rows,
         "series": series,
         "preferred_series": preferred_series,
         "x_index": 0,
@@ -1154,7 +1259,12 @@ def build_run_summary() -> dict:
         if not (is_int_channel or is_text_channel):
             continue
 
+        curve_meta, curve_headers = read_curve_header(path) if is_text_channel else ({}, [])
+        axis_info = curve_axis(curve_headers)
         run_id = get_run_id(name)
+        linked_run = Path(curve_meta.get("VistaScanFile", "")).stem
+        if axis_info["measurement_kind"] == "time_resolved" and linked_run:
+            run_id = linked_run
         run_meta = load_run_metadata(run_id)
         run = runs.setdefault(
             run_id,
@@ -1213,7 +1323,20 @@ def build_run_summary() -> dict:
         elif name.endswith(".txt") and not is_wavelength_list(name):
             spec_meta = run_meta.get("spectra", {}).get(name, {})
             position = None
-            if spec_meta:
+            if axis_info["measurement_kind"] == "time_resolved":
+                raw_x = curve_meta.get("MVI Scanner X raw")
+                raw_y = curve_meta.get("MVI Scanner Y raw")
+                if raw_x is not None and raw_y is not None:
+                    scan = run_meta.get("scan", {})
+                    # Scanner raw coordinates are metres; scan metadata carries its own units.
+                    unit_scale = {"m": 1.0, "um": 1e6, "nm": 1e9}
+                    sx = unit_scale.get(normalize_unit_text(scan.get("x_unit")))
+                    sy = unit_scale.get(normalize_unit_text(scan.get("y_unit")))
+                    if sx is not None and sy is not None:
+                        position = transform_position(scan, parse_float(raw_x) * sx, parse_float(raw_y) * sy)
+                    if position is not None and not position.get("in_bounds", False):
+                        position = None
+            elif spec_meta:
                 position = transform_position(
                     run_meta.get("scan", {}),
                     parse_float(spec_meta.get("PositionX")),
@@ -1222,6 +1345,8 @@ def build_run_summary() -> dict:
             run["spectra"].append(
                 {
                     **record,
+                    **axis_info,
+                    "curve_metadata": curve_meta,
                     "position": position,
                     "grid_x": parse_int(spec_meta.get("GridX"), -1) if spec_meta else -1,
                     "grid_y": parse_int(spec_meta.get("GridY"), -1) if spec_meta else -1,
@@ -1275,7 +1400,7 @@ def resolve_dataset_path(query: str | None) -> Path:
 
 
 class ViewerHandler(BaseHTTPRequestHandler):
-    server_version = "AFMQuickViewer/0.7.0"
+    server_version = "AFMQuickViewer/0.8.0"
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)

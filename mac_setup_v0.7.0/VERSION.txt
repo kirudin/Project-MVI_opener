@@ -1,2 +1,0 @@
-AFM Quick Viewer macOS Package Version: v0.7.0
-Built: 2026-03-12

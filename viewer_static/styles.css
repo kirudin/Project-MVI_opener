@@ -2345,3 +2345,76 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* Image-first gallery: compact metadata, adjustable density, in-place preview. */
+.gallery-view-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 14px 0 20px; border-top: 1px solid var(--line); }
+.gallery-view-toolbar label { display: flex; align-items: center; gap: 10px; font-size: .82rem; }
+.gallery-view-toolbar input { width: 130px; }
+.gallery-view-toolbar select { width: auto; }
+.gallery-view-toolbar > span { margin-left: auto; font-size: .78rem; }
+.gallery-browser-list[data-layout="grid"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--gallery-card-size, 320px)), 1fr)); align-items: start; gap: 18px; }
+.gallery-browser-list .gallery-run-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border-radius: 16px; }
+.gallery-run-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.gallery-run-card .gallery-title-row { flex-wrap: wrap; gap: 6px; }
+.gallery-run-card .gallery-run-title { font-family: inherit; font-size: .95rem; }
+.gallery-run-card .gallery-run-time { font-size: .7rem; }
+.gallery-run-card .gallery-preview-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.gallery-run-card .gallery-preview-slot:first-child { grid-column: 1 / -1; }
+.gallery-run-card .gallery-preview-slot .preview-stage { height: auto; aspect-ratio: 1; border-radius: 8px; }
+.gallery-run-card .gallery-preview-slot:not(:first-child) .preview-stage { aspect-ratio: 1.6; }
+.gallery-channel-caption { display: block; margin-top: 5px; color: var(--muted); font-size: .72rem; }
+.gallery-scan-label { margin: 0; font-size: .75rem; }
+.gallery-run-card .gallery-run-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.gallery-run-card .gallery-action-button { width: auto; }
+.gallery-run-card .gallery-favorite-button.active { color: #ffcc66; }
+.gallery-run-card .gallery-multi-button.active { border-color: var(--accent); }
+.gallery-card-details { border-top: 1px solid var(--line); padding-top: 10px; cursor: default; }
+.gallery-card-details summary { cursor: pointer; font-size: .76rem; color: var(--muted); }
+.gallery-card-details .gallery-run-meta { margin-top: 14px; }
+.gallery-card-details .gallery-group-buttons { margin-top: 12px; }
+.gallery-browser-list[data-layout="list"] .gallery-run-card { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr); }
+.gallery-browser-list[data-layout="list"] .gallery-preview-column { grid-row: span 3; }
+.gallery-browser-list[data-layout="list"] .gallery-preview-strip { grid-template-columns: repeat(var(--gallery-preview-count), minmax(0, 1fr)); }
+.gallery-browser-list[data-layout="list"] .gallery-preview-slot:first-child { grid-column: auto; }
+.gallery-browser-list[data-layout="list"] .gallery-preview-slot .preview-stage { aspect-ratio: 1; }
+#gallery-lightbox { width: min(1000px, 94vw); max-height: 94vh; padding: 24px; background: var(--bg-soft); color: var(--text); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 24px 100px #0008; }
+#gallery-lightbox::backdrop { background: #020812bf; backdrop-filter: blur(8px); }
+body:has(#gallery-lightbox[open]) { overflow: hidden; }
+.gallery-lightbox-head, .gallery-lightbox-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gallery-lightbox-head h2 { margin: 0; font-size: 1.15rem; }
+.gallery-lightbox-head p { font-size: .8rem; }
+.gallery-lightbox-channels { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+#gallery-lightbox-image { height: min(62vh, 700px); border: 1px solid var(--line); }
+.gallery-lightbox-footer { margin-top: 18px; flex-wrap: wrap; }
+#gallery-lightbox .preview-media, .gallery-run-card .preview-media { display: grid; place-items: center; color: var(--muted); font-size: .8rem; }
+@media (max-width: 850px) {
+  .gallery-browser-list[data-layout="list"] .gallery-run-card { display: flex; }
+  .gallery-view-toolbar > span { margin-left: 0; }
+}
+/* Canvas backing resolution must not force or crop the CSS image box. */
+.gallery-run-card .preview-media canvas,
+#gallery-lightbox .preview-media canvas { width: 100% !important; height: 100% !important; object-fit: contain; }
+.gallery-run-card .gallery-run-actions > button,
+.gallery-lightbox-head > button,
+.gallery-lightbox-footer > button { width: auto; flex: 0 0 auto; }
+.gallery-lightbox-head > div { min-width: 0; }
+.gallery-run-card .preview-media canvas,
+#gallery-lightbox .preview-media canvas { position: absolute; inset: 0; min-width: 0; min-height: 0; }
+
+.gallery-card-essentials { display: grid; gap: 10px; min-width: 0; }
+.gallery-card-essentials .gallery-note-cell { margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.gallery-card-essentials .gallery-note-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Dense cards retain readable notes and wavenumbers at the smallest size. */
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-run-card { padding: 10px; gap: 8px; border-radius: 12px; }
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-preview-strip { gap: 6px; }
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-run-title { font-size: .84rem; overflow-wrap: anywhere; }
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-run-time { white-space: normal; text-align: left; }
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-run-actions > button { padding: 6px 8px; font-size: .7rem; min-height: 30px; }
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-card-essentials { gap: 6px; }
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-run-meta { grid-template-columns: 1fr; }
+.gallery-browser-list[data-layout="grid"].gallery-compact .gallery-channel-caption { overflow-wrap: anywhere; }
+
+#delay-sampling-report { margin-bottom: 14px; padding: 12px 16px; overflow-wrap: anywhere; font-size: .8rem; }
+#delay-sampling-report summary { cursor: pointer; color: var(--accent); }
+#delay-sampling-report > div { margin-top: 14px; }

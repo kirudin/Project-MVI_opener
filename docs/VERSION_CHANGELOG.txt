@@ -3,6 +3,39 @@ Project: /Users/hwijewoo/Desktop/Project-MVI_opener
 Maintainer workspace timezone: local machine time (macOS)
 
 ====================================================================
+[Version] v0.8.0
+[Status] Gallery and time-resolved analysis release
+[Date] 2026-09-28 (KST)
+[Summary]
+- Upgraded Gallery Browser with adjustable compact cards, persistent channel
+  selection, keyboard lightbox navigation, measurement counts, direct Spectra
+  shortcuts, and name/measurement-time sorting.
+- Integrated DelayLim time-resolved and seconds-based curves into Spectra with
+  header-based classification, strict row validation, sampling diagnostics,
+  time-zero shift, invalid-sample gaps, and curve-only run grouping.
+- Added a shared time-grid workflow that averages valid duplicate-time samples,
+  linearly interpolates over the common range, and optionally applies SavGol.
+- Changed time-curve CSV export to a DataFrame-style time index with one column
+  per curve, using the same interpolation and smoothing shown in the plot.
+- Preserved original-sample viewing and CSV semantics without interpolation.
+- Synchronized source changes into macOS and Windows v0.8.0 packages.
+
+[Changed files]
+- viewer_static/*
+- viewer_server.py
+- tests/*
+- docs/*
+- mac_setup_v0.8.0/*
+- windows_setup_v0.8.0/*
+
+[Verification checklist]
+- python3 -m unittest discover -s tests -v
+- node tests/test_curve_export.cjs
+- node tests/test_time_grid.cjs
+- node --check viewer_static/app.js
+- python3 -m py_compile viewer_server.py
+
+====================================================================
 [Version] v0.7.0
 [Status] Gallery Browser release + targeted optimization
 [Date] 2026-03-19 (KST)

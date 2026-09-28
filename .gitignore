@@ -6,3 +6,6 @@ backup_versions/
 *.zip
 .afm_viewer_activity.json
 .afm_viewer_activity.json.tmp
+
+# Local research fixtures; keep measurement data out of source releases.
+test_data/

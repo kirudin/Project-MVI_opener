@@ -2,7 +2,7 @@
 
 `AFM Quick Viewer` is a lightweight local web viewer for quickly checking AFM, PiFM, spectra, and hyperspectral datasets without turning the workflow into a full analysis suite.
 
-Current release: `v0.7.0`
+Current release: `v0.8.0`
 
 ## Release Update Rule
 
@@ -13,13 +13,13 @@ When the version changes, update these files together in the same work session:
 3. `viewer_static/index.html` (UI `brand-version` text)
 4. `viewer_server.py` (`server_version`)
 5. Windows package folder version files:
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0/VERSION.txt`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0/viewer_static/index.html`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0/viewer_server.py`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0/VERSION.txt`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0/viewer_static/index.html`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0/viewer_server.py`
 6. macOS package folder version files:
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0/VERSION.txt`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0/viewer_static/index.html`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0/viewer_server.py`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0/VERSION.txt`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0/viewer_static/index.html`
+   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0/viewer_server.py`
 
 ## Purpose
 
@@ -91,13 +91,13 @@ python3 viewer_server.py --scan
 
 If you want to use this project on Windows with Python installed, use the standalone Windows package in:
 
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.7.0`
+- `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0`
 
 Recommended steps on Windows:
 
 1. Install Python 3
-2. Copy only the `windows_setup_v0.7.0` folder to the Windows machine
-3. Open `windows_setup_v0.7.0`
+2. Copy only the `windows_setup_v0.8.0` folder to the Windows machine
+3. Open `windows_setup_v0.8.0`
 4. Run:
 
 ```bat
@@ -112,7 +112,7 @@ py launch_windows.py
 
 The launcher starts the local viewer server and opens the browser automatically.
 
-`windows_setup_v0.7.0` already contains:
+`windows_setup_v0.8.0` already contains:
 
 - `viewer_server.py`
 - `viewer_static/`
@@ -127,7 +127,7 @@ When the project version is bumped, rename this Windows package folder to match 
 
 If you want a standalone macOS folder that can be copied by itself, use:
 
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.7.0`
+- `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0`
 
 Inside that folder:
 
@@ -148,7 +148,7 @@ chmod +x build_mac_app.sh
 
 Then double-click `AFM Quick Viewer.app`.
 
-The `mac_setup_v0.7.0` folder already includes:
+The `mac_setup_v0.8.0` folder already includes:
 
 - `viewer_server.py`
 - `viewer_static/`
@@ -181,6 +181,23 @@ To publish the mac patch asset in a new release:
   - `Spectra` for multi-trace comparison
   - `Hyperspectral` for slice browsing and clicked-pixel traces
 
+## Gallery Browser
+
+- Image grid is the default; choose `Detail list` to show metadata alongside previews.
+- Adjust `Card size` from 180–620px to control density; sizes up to 260px use compact spacing. View and size preferences persist locally.
+- Click a card or channel image to enlarge in place. Use Previous/Next or arrow keys;
+  Escape closes the preview and restores focus without leaving the gallery.
+- Cards show spectrum and hyperspectral counts. Runs with spectra provide a direct
+  `Spectra` shortcut; image-only runs retain the `Overview` shortcut.
+- Sort runs by name or measured time in either direction. Favorite-first sorting
+  can be layered on top of the selected order.
+- `+ Multi` adds the run for comparison.
+- Note (with Edit) and Wavenumber (cm⁻¹) are always visible below the images.
+- Other metadata and groups remain available under `Details & groups`.
+- Cards appear immediately and previews load near the viewport with bounded concurrency.
+  Auto Contrast may still scan the selected dataset when no processed previews are cached.
+- Local development preview: `python3 viewer_server.py --port 8124`.
+
 ## Overview Tab
 
 - Main image view prioritizes selected primary channels
@@ -190,6 +207,28 @@ To publish the mac patch asset in a new release:
 - Optional topography flattening is available
 
 ## Spectra Tab
+
+The Measurement selector separates Spectrum, Time-resolved (ps), and Time (s).
+Kinds are detected from column headers, not filenames. DelayLim comment metadata
+is retained and its VistaScanFile links curves to image runs even when the metadata
+file is absent (curve-only runs open in Spectra). Valid scanner coordinates are converted from metres to scan units
+before placing measurement markers; out-of-bounds locations are not clamped onto
+an image edge.
+
+`Sampling checks` shows per-file spacing, repeated-delay rows, direction changes,
+invalid signals, calibration consistency and declared row-count checks. Malformed
+DelayLim rows are rejected rather than silently truncated.
+
+Time-resolved curves use stored Delay (ps) values and omit invalid signal samples.
+The default common-grid view averages valid duplicate-time samples, linearly
+interpolates each trace over their shared time range, and optionally applies
+SavGol smoothing. The grid step can be automatic or user supplied. Original
+samples remain available without interpolation. Time-zero shift displays recorded
+delay minus shift, with a 0 ps guide. Plot and DataFrame-style CSV export share the
+same processed time index and one column per selected curve. Unknown signal units
+are left unspecified. Selections remain separated by measurement kind so seconds,
+picoseconds, and wavenumber are not mixed on one plot.
+
 
 - `Check All` selects normal spectra only (power spectra excluded)
 - Individual selection follows click order
