@@ -1,5 +1,21 @@
 # Codex Handover (Project-MVI_opener)
 
+## Latest local work — 2026-11-22
+
+- Branch `codex/overview-export`, based on released v0.8.0.
+- Overview channel cards now export displayed PNGs and full-resolution calibrated
+  CSV data. CSV is a Y-row/X-column matrix with zero-based pixel indices, comment
+  metadata for scan size/units and processing, and no flattening/contrast.
+  `GET /api/int-preview?full=1` returns all source pixels.
+- Canonical frontend/backend changes synchronized into both v0.8.0 packages.
+- Validation: 9 Python tests passed; CSV JS test writes and rereads a rectangular
+  synthetic grid. Browser exported a 150×25 test-data image: PNG inspected and CSV
+  checked for 3,750 samples. Windows execution remains unverified.
+- Overview export implementation, package copies, documentation and tests are
+  included in the feature commit. Existing local modification to `mac_setup_latest`
+  is preserved and excluded. No merge, version bump, or remote push performed.
+- Earlier baseline sections below are historical.
+
 ## Current Baseline
 
 - Project: `AFM Quick Viewer`

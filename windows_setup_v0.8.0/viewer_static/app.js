@@ -4755,6 +4755,55 @@ async function renderImageCard(item, run, datasetDir = "", options = {}) {
     const processed = processPreviewValues(item, preview);
     const range = variant === "multi" ? getMultiRange() : getOverviewRange();
     renderHeatmapToCanvas(canvas, processed, width, height, range.low, range.high);
+    if (variant === "default") {
+      const actions = document.createElement("div");
+      actions.className = "toolbar-group";
+      const sourceDir = datasetDir || state.summary?.dataset_dir || "";
+      const stem = sanitizeDownloadPart(item.name, "overview");
+      const flattened = isTopography(item) && els.flattenTopo.checked;
+      const png = document.createElement("button");
+      png.type = "button";
+      png.className = "action-button compact-action";
+      png.textContent = "Export PNG";
+      png.title = "Save the displayed preview with its current colors and processing";
+      png.addEventListener("click", () => {
+        const output = document.createElement("canvas");
+        output.width = Math.max(640, canvas.width);
+        output.height = canvas.height + 120;
+        const ctx = output.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, output.width, output.height);
+        ctx.drawImage(canvas, (output.width - canvas.width) / 2, 0);
+        ctx.fillStyle = "#111827";
+        ctx.font = "14px sans-serif";
+        const lines = [item.name, `${item.size_x} ${item.size_unit_x} × ${item.size_y} ${item.size_unit_y} · preview ${processed.width} × ${processed.height}`, `Color range: ${formatNumber(processed.min + (processed.max - processed.min) * range.low / 100, 4)} to ${formatNumber(processed.min + (processed.max - processed.min) * range.high / 100, 4)} ${processed.unit}`, `Flatten: ${flattened ? "row mean + plane" : "off"} · AFM Quick Viewer 0.8.0`];
+        lines.forEach((line, i) => ctx.fillText(line, 12, canvas.height + 24 + i * 24, output.width - 24));
+        void downloadCanvasAsPng(output, `${stem}_overview.png`, png);
+      });
+      const csv = document.createElement("button");
+      csv.type = "button";
+      csv.className = "action-button compact-action";
+      csv.textContent = "Export CSV (full)";
+      csv.title = "All calibrated source pixels; no flattening or contrast clipping";
+      csv.addEventListener("click", async () => {
+        csv.disabled = true;
+        try {
+          const params = new URLSearchParams({ path: item.path, dir: sourceDir, full: "1" });
+          const full = await fetchJson(`/api/int-preview?${params}`);
+          await exportCsvLines(buildOverviewCsvLines(item, full), `${stem}_full_calibrated.csv`, csv);
+        } catch (error) {
+          console.warn("Overview CSV export failed", error);
+          flashButtonText(csv, "Export failed");
+        } finally {
+          csv.disabled = false;
+        }
+      });
+      const note = document.createElement("span");
+      note.className = "muted";
+      note.textContent = "CSV: full pixels, no flattening";
+      actions.append(png, csv, note);
+      card.append(actions);
+    }
     if (variant === "multi") {
       card.__multiRenderContext = { canvas, processed, width, height };
     }
@@ -6090,6 +6139,36 @@ async function exportBundlesCsv(bundles, axisLabel, filename, button = null) {
     lines.push(row.join(","));
   }
   await exportCsvLines(lines, filename, button);
+}
+
+function buildOverviewCsvLines(item, preview) {
+  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const metadata = [
+    ["source", item.name],
+    ["channel", item.display_name || item.name],
+    ["direction", item.direction || "unspecified"],
+    ["value_unit", preview.unit || "a.u."],
+    ["width_pixels", preview.width],
+    ["height_pixels", preview.height],
+    ["scan_size_x", item.size_x ?? "unspecified", item.size_unit_x || "unspecified"],
+    ["scan_size_y", item.size_y ?? "unspecified", item.size_unit_y || "unspecified"],
+    ["layout", "rows=Y pixels; columns=X pixels; zero-based source array order; no axis flip"],
+    ["processing", "calibrated source values; no flattening, resampling or contrast clipping"],
+    ["missing_values", "empty cell"],
+    ["viewer", "0.8.0"],
+  ];
+  // Unquoted # at line start allows pandas.read_csv(..., comment='#', index_col=0).
+  const lines = metadata.map(([key, ...values]) => `# ${key},${values.map((value) => cell(String(value).replace(/[\r\n]+/g, " "))).join(",")}`);
+  lines.push(["y_pixel / x_pixel", ...Array.from({ length: preview.width }, (_, x) => x)].join(","));
+  for (let y = 0; y < preview.height; y++) {
+    const row = [y];
+    for (let x = 0; x < preview.width; x++) {
+      const value = preview.values[y * preview.width + x];
+      row.push(Number.isFinite(value) ? value : "");
+    }
+    lines.push(row.join(","));
+  }
+  return lines;
 }
 
 function getImageSpatialMeta(imageRecord = null) {

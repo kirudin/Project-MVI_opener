@@ -605,13 +605,13 @@ def dataset_context(raw_dir: str | None):
             set_data_dir(previous_dir)
 
 
-def parse_int_preview(path: Path) -> IntPreview:
+def parse_int_preview(path: Path, full_resolution: bool = False) -> IntPreview:
     raw_values = list(load_int_values(str(path)))
     width, height = preferred_dimensions(path, len(raw_values))
     run_meta = load_run_metadata(get_run_id(path.name))
     scale, offset, unit = get_channel_calibration(run_meta, path.name)
     values = [float(value) * scale + offset for value in raw_values]
-    return downsample_grid(values, width, height, unit=unit)
+    return downsample_grid(values, width, height, max_edge=max(width, height) if full_resolution else 256, unit=unit)
 
 
 def flatten_topography(values: list[int], width: int, height: int) -> list[float]:
@@ -1442,7 +1442,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self.serve_cache_preview(params.get("path", [None])[0])
             return
         if path == "/api/int-preview":
-            self.serve_int_preview(params.get("path", [None])[0], params.get("dir", [None])[0])
+            self.serve_int_preview(params.get("path", [None])[0], params.get("dir", [None])[0], params.get("full", ["0"])[0] == "1")
             return
         if path == "/api/text-data":
             self.serve_text_data(params.get("path", [None])[0])
@@ -1625,11 +1625,11 @@ class ViewerHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def serve_int_preview(self, file_name: str | None, raw_dir: str | None = None) -> None:
+    def serve_int_preview(self, file_name: str | None, raw_dir: str | None = None, full_resolution: bool = False) -> None:
         try:
             with dataset_context(raw_dir):
                 source_path = resolve_dataset_path(file_name)
-                preview = parse_int_preview(source_path)
+                preview = parse_int_preview(source_path, full_resolution=full_resolution)
             self.serve_json(
                 {
                     "width": preview.width,

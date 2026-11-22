@@ -205,6 +205,15 @@ To publish the mac patch asset in a new release:
 - `Auto Contrast` uses the `0.05% / 99.5%` distribution range
 - `Full Contrast` resets to the full range
 - Optional topography flattening is available
+- Each displayed Overview channel (including promoted hidden channels) has
+  `Export PNG` and `Export CSV (full)` buttons. PNG saves the current colored
+  preview and its range/processing labels. CSV exports all calibrated source
+  pixels without flattening, downsampling, or contrast clipping as a 2D matrix
+  (rows=Y, columns=X, zero-based pixel indices, original array order).
+  Comment headers record source, channel, direction, value unit, pixel dimensions,
+  scan sizes/units, layout, processing, missing-value convention and viewer version.
+  In pandas, use `read_csv(path, comment='#', index_col=0)`.
+  Existing export-directory settings apply.
 
 ## Spectra Tab
 
