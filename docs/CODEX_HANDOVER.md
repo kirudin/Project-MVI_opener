@@ -1,8 +1,9 @@
 # Codex Handover (Project-MVI_opener)
 
-## Latest local work — 2026-11-22
+## Latest integration — 2026-11-25
 
-- Branch `codex/overview-export`, based on released v0.8.0.
+- Overview export commit `744b3f0`, based on released v0.8.0, merged into `main`
+  by fast-forward on 2026-11-25.
 - Overview channel cards now export displayed PNGs and full-resolution calibrated
   CSV data. CSV is a Y-row/X-column matrix with zero-based pixel indices, comment
   metadata for scan size/units and processing, and no flattening/contrast.
@@ -13,7 +14,7 @@
   checked for 3,750 samples. Windows execution remains unverified.
 - Overview export implementation, package copies, documentation and tests are
   included in the feature commit. Existing local modification to `mac_setup_latest`
-  is preserved and excluded. No merge, version bump, or remote push performed.
+  is preserved and excluded. Version remains v0.8.0; no release tag was moved.
 - Earlier baseline sections below are historical.
 
 ## Current Baseline
