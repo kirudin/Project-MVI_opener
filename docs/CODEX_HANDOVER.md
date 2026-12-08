@@ -1,6 +1,6 @@
 # Codex Handover (Project-MVI_opener)
 
-## Latest integration — 2026-11-25
+## Latest integration — 2026-12-08
 
 - Overview export commit `744b3f0`, based on released v0.8.0, merged into `main`
   by fast-forward on 2026-11-25.
@@ -13,8 +13,10 @@
   synthetic grid. Browser exported a 150×25 test-data image: PNG inspected and CSV
   checked for 3,750 samples. Windows execution remains unverified.
 - Overview export implementation, package copies, documentation and tests are
-  included in the feature commit. Existing local modification to `mac_setup_latest`
-  is preserved and excluded. Version remains v0.8.0; no release tag was moved.
+  included in the feature commit. On 2026-12-08, the remaining `mac_setup_latest`
+  link update to `mac_setup_v0.8.0` was included at the user's request. Verified
+  that the linked launcher, backend and frontend entry files exist.
+  Version remains v0.8.0; no release tag was moved.
 - Earlier baseline sections below are historical.
 
 ## Current Baseline
