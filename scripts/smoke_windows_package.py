@@ -13,6 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tests'))
 from test_delay_plans import write_fixture
 
 
+def stop_server(proc):
+    if proc.poll() is None:
+        # PyInstaller onefile owns a child process. Terminating only its parent
+        # leaves the server (and its Windows log handle) alive.
+        subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc.wait(timeout=10)
+
+
 def main():
     package = Path(sys.argv[1]).resolve()
     for name in ('AFMQuickViewer.exe', 'AFMQuickViewerServer.exe'):
@@ -74,15 +83,12 @@ def main():
                 print('PASS: frozen Windows server, portable assets, Unicode path, AFM ownership, '
                       'legacy/current Plans and duplicate-basename isolation')
             except BaseException:
-                proc.terminate()
-                proc.wait(timeout=10)
+                stop_server(proc)
                 log.seek(0)
                 print(log.read())
                 raise
             finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    proc.wait(timeout=10)
+                stop_server(proc)
 
 
 if __name__ == '__main__':
