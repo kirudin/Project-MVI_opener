@@ -2,9 +2,9 @@
 
 `AFM Quick Viewer` is a lightweight local web viewer for quickly checking AFM, PiFM, spectra, and hyperspectral datasets without turning the workflow into a full analysis suite.
 
-Current release: `v0.8.0`
+Current release: `v0.9.0`
 
-## Delay / TR Plans (development branch)
+## Delay / TR Plans
 
 Open the extracted acquisition folder with **Browse Folder**. Delaylim v2
 `plan.json` files immediately below that folder connect saved curves to the
@@ -50,13 +50,13 @@ When the version changes, update these files together in the same work session:
 3. `viewer_static/index.html` (UI `brand-version` text)
 4. `viewer_server.py` (`server_version`)
 5. Windows package folder version files:
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0/VERSION.txt`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0/viewer_static/index.html`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0/viewer_server.py`
+   - `windows_setup_v0.9.0/VERSION.txt`
+   - `windows_setup_v0.9.0/viewer_static/index.html`
+   - `windows_setup_v0.9.0/viewer_server.py`
 6. macOS package folder version files:
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0/VERSION.txt`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0/viewer_static/index.html`
-   - `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0/viewer_server.py`
+   - `mac_setup_v0.9.0/VERSION.txt`
+   - `mac_setup_v0.9.0/viewer_static/index.html`
+   - `mac_setup_v0.9.0/viewer_server.py`
 
 ## Purpose
 
@@ -128,13 +128,13 @@ python3 viewer_server.py --scan
 
 If you want to use this project on Windows with Python installed, use the standalone Windows package in:
 
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/windows_setup_v0.8.0`
+- `windows_setup_v0.9.0`
 
 Recommended steps on Windows:
 
 1. Install Python 3
-2. Copy only the `windows_setup_v0.8.0` folder to the Windows machine
-3. Open `windows_setup_v0.8.0`
+2. Copy only the `windows_setup_v0.9.0` folder to the Windows machine
+3. Open `windows_setup_v0.9.0`
 4. Run:
 
 ```bat
@@ -149,7 +149,7 @@ py launch_windows.py
 
 The launcher starts the local viewer server and opens the browser automatically.
 
-`windows_setup_v0.8.0` already contains:
+`windows_setup_v0.9.0` already contains:
 
 - `viewer_server.py`
 - `viewer_static/`
@@ -164,7 +164,7 @@ When the project version is bumped, rename this Windows package folder to match 
 
 If you want a standalone macOS folder that can be copied by itself, use:
 
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/mac_setup_v0.8.0`
+- `mac_setup_v0.9.0`
 
 Inside that folder:
 
@@ -185,7 +185,7 @@ chmod +x build_mac_app.sh
 
 Then double-click `AFM Quick Viewer.app`.
 
-The `mac_setup_v0.8.0` folder already includes:
+The `mac_setup_v0.9.0` folder already includes:
 
 - `viewer_server.py`
 - `viewer_static/`
@@ -324,7 +324,7 @@ Shortcuts are disabled while an `input`, `select`, or `textarea` element is focu
 
 PPT-ready usage notes are included here:
 
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/docs/AFM_Quick_Viewer_v0.4.0_Presentation.md`
-- `/Users/hwijewoo/Desktop/Project-MVI_opener/docs/SCREENSHOT_CHECKLIST.md`
+- `docs/AFM_Quick_Viewer_v0.4.0_Presentation.md`
+- `docs/SCREENSHOT_CHECKLIST.md`
 
 These files are intended for preparing slides. A native `.pptx` file is not generated in this workspace.

@@ -1447,7 +1447,7 @@ def resolve_dataset_path(query: str | None) -> Path:
 
 
 class ViewerHandler(BaseHTTPRequestHandler):
-    server_version = "AFMQuickViewer/0.8.0"
+    server_version = "AFMQuickViewer/0.9.0"
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)

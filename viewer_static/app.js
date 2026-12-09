@@ -2106,7 +2106,7 @@ function sanitizeDownloadPart(value, fallback = "viewer") {
 function buildViewerLogPayload() {
   return {
     format: "afm-quick-viewer-log",
-    version: "0.8.0",
+    version: "0.9.0",
     exported_at: new Date().toISOString(),
     dataset_dir: state.summary?.dataset_dir || "",
     selected_dataset_dirs: state.recentDatasets.slice(),
@@ -4825,7 +4825,7 @@ async function renderImageCard(item, run, datasetDir = "", options = {}) {
         ctx.drawImage(canvas, (output.width - canvas.width) / 2, 0);
         ctx.fillStyle = "#111827";
         ctx.font = "14px sans-serif";
-        const lines = [item.name, `${item.size_x} ${item.size_unit_x} × ${item.size_y} ${item.size_unit_y} · preview ${processed.width} × ${processed.height}`, `Color range: ${formatNumber(processed.min + (processed.max - processed.min) * range.low / 100, 4)} to ${formatNumber(processed.min + (processed.max - processed.min) * range.high / 100, 4)} ${processed.unit}`, `Flatten: ${flattened ? "row mean + plane" : "off"} · AFM Quick Viewer 0.8.0`];
+        const lines = [item.name, `${item.size_x} ${item.size_unit_x} × ${item.size_y} ${item.size_unit_y} · preview ${processed.width} × ${processed.height}`, `Color range: ${formatNumber(processed.min + (processed.max - processed.min) * range.low / 100, 4)} to ${formatNumber(processed.min + (processed.max - processed.min) * range.high / 100, 4)} ${processed.unit}`, `Flatten: ${flattened ? "row mean + plane" : "off"} · AFM Quick Viewer 0.9.0`];
         lines.forEach((line, i) => ctx.fillText(line, 12, canvas.height + 24 + i * 24, output.width - 24));
         void downloadCanvasAsPng(output, `${stem}_overview.png`, png);
       });
@@ -6261,7 +6261,7 @@ function buildOverviewCsvLines(item, preview) {
     ["layout", "rows=Y pixels; columns=X pixels; zero-based source array order; no axis flip"],
     ["processing", "calibrated source values; no flattening, resampling or contrast clipping"],
     ["missing_values", "empty cell"],
-    ["viewer", "0.8.0"],
+    ["viewer", "0.9.0"],
   ];
   // Unquoted # at line start allows pandas.read_csv(..., comment='#', index_col=0).
   const lines = metadata.map(([key, ...values]) => `# ${key},${values.map((value) => cell(String(value).replace(/[\r\n]+/g, " "))).join(",")}`);

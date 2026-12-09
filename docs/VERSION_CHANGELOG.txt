@@ -3,6 +3,30 @@ Project: /Users/hwijewoo/Desktop/Project-MVI_opener
 Maintainer workspace timezone: local machine time (macOS)
 
 ====================================================================
+[Version] v0.9.0
+[Status] Delay Plan review and full-range time-grid release (source/portable)
+[Date] 2026-12-09 (KST)
+[Summary]
+- Read Delaylim schema-2 Plans using portable spectrum-file mappings, calibrated
+  XY readback markers and explicit incomplete / sampling-shortfall status.
+- Added Delay/TR workspace in Hyperspectral with grid time slices, point curves,
+  line distance-time heatmaps, fixed color ranges, and CSV/PNG exports.
+- Align time curves on the full measurement-set range by default. Preserve
+  unmeasured/invalid samples as gaps; apply SavGol through Window/Poly controls.
+- Added Plan set navigation, collapsible Plan lists and per-Plan Check All /
+  Uncheck All. Preserve selection when folding and keep point numbering stable.
+- Corrected marker placement in padded image canvases and PNG exports without
+  rotating the source images; retained center and inverse-angle coordinates.
+- Includes Overview PNG and calibrated full-resolution Y-by-X matrix CSV export.
+- Updated app/server/export versions and portable folders to v0.9.0, including
+  mac_setup_latest. Private measurement fixtures are excluded from distribution.
+[Verification]
+- Python/Node regressions and Chrome flows cover actual Point/Line Plans plus
+  a synthetic rotated Grid, missing cells, set selection and file exports.
+- Real Grid measurements and Windows execution remain unverified.
+- Windows EXE binaries and GitHub release assets were not built in this release.
+
+====================================================================
 [Version] v0.8.0
 [Status] Gallery and time-resolved analysis release
 [Date] 2026-09-28 (KST)

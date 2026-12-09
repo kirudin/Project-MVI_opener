@@ -1,5 +1,24 @@
 # Codex Handover (Project-MVI_opener)
 
+## v0.9.0 integration — 2026-12-09
+
+- User requested main merge/push and version bump after the Plan folding commit
+  `bf37657`. Release version is now 0.9.0 (UI/server/export metadata).
+- Portable directories are `mac_setup_v0.9.0` and `windows_setup_v0.9.0`;
+  `mac_setup_latest` points to the new macOS directory. Launchers, source/assets,
+  VERSION.txt, package readmes and Windows build script were updated together.
+  Older v0.8.0 references below describe historical steps.
+- Upstream main was fetched before integration; it contained the symlink-history
+  merge `da84994`, whose tree matches the previous `8ca81ed` base. Preserve that
+  history in the main merge rather than resetting the branch.
+- No measurement files are included. Windows EXE binaries, real Grid instrument
+  verification and GitHub release assets are outside this source/package update.
+- Release checks: 19 Python tests, five Node suites, JS syntax and diff checks
+  passed. Both renamed portable payloads were started independently on macOS;
+  HTTP server/UI report 0.9.0 and the Delay Plan asset loads. This does not verify
+  Windows execution. Source/assets match canonical files and the latest symlink
+  resolves to the new macOS payload.
+
 ## Plan list folding and selection — 2026-12-09
 
 - Based on pushed `31521e4`, on `codex/delay-plan-hyperspectral`; these UI changes
