@@ -1,5 +1,30 @@
 # Codex Handover (Project-MVI_opener)
 
+## F–D / sweep mode — 2026-12-09
+
+- Branch `codex/plan-manifest-linking`; v0.9.0, main unchanged. The December 9
+  archive's 11 AFM files previously shown as seconds traces are actually
+  ForceVsDistance acquisitions: 5 Scanner-Z (nm), 6 Bias (V). sample10001's six
+  files comprise one Z and five Bias sweeps. Classification uses the FvD Region
+  header; source metadata independently confirms SpectrumType=ForceVsDistance.
+- Spectra now has optical, delay and F–D/Sweep modes. Generic seconds traces
+  remain supported when present. Sweep-axis filtering prevents nm/V overlays;
+  signals keep recorded units. No force calibration or tip–sample gap is inferred.
+- Each recorded region/direction segment stays in acquisition order, including
+  duplicate coordinates, invalid gaps and single-point holds. No common-grid
+  interpolation/averaging is applied to sweeps. SavGol runs per finite segment;
+  normalization and offsets are shared per file, preserving branch differences.
+  CSV records source file, one-based sample index, segment/region, time, sweep
+  coordinate and processed signal. Heatmap/reference division are disabled.
+- Verification: 29 Python tests and six Node suites pass. Actual-data Chrome
+  tests verify all 256 Z samples and 128 Bias samples against source, CSV row
+  order/values, three primary modes, axis filtering, single-point holds, Plan
+  groups and 1024px layout. Browser tests use a private temporary data copy.
+  Screenshots/CSV: `/tmp/mvi-fd-*`. No raw user data is added to Git/packages.
+- Canonical and portable source/assets synchronized (app query 217). Native
+  Windows frozen-server smoke coverage includes synthetic Z and Bias sweeps,
+  alongside optical and schema-3/legacy Plans. Updated build result follows.
+
 ## December 9 archive: actual schema-3 failure — 2026-12-09
 
 - Fix committed/pushed as `d4922a4` on `codex/plan-manifest-linking`.

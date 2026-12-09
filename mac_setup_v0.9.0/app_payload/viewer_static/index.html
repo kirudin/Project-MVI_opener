@@ -343,10 +343,13 @@
         <section id="tab-spectra" class="tab-panel">
           <div class="section-head">
             <h3>Spectra & Curves</h3>
-            <label class="compact-inline-control">Measurement <select id="curve-kind"><option value="spectrum">Spectrum</option><option value="time_resolved">Time-resolved (ps)</option><option value="time_series">Time (s)</option></select></label>
+            <label class="compact-inline-control">Measurement <select id="curve-kind"><option value="spectrum">Wavelength / Wavenumber</option><option value="time_resolved">Time-resolved (ps)</option><option value="force_distance">F–D / Sweep</option><option value="time_series" hidden>Time trace (s)</option></select></label>
           </div>
 
           <p id="curve-kind-note" class="muted"></p>
+          <div id="fd-controls" class="curve-set-toolbar" hidden>
+            <label for="fd-axis">Sweep axis</label><select id="fd-axis"></select>
+          </div>
           <div id="curve-set-controls" class="curve-set-toolbar" hidden>
             <label for="curve-set">Measurement set</label><select id="curve-set"></select>
             <span id="curve-set-info" class="muted"></span>
@@ -504,6 +507,7 @@
                   </div>
                 </div>
                 <p id="plot-hover" class="muted plot-hover">Hover over the plot to read wavenumber.</p>
+                <p id="fd-legend" class="muted" hidden></p>
                 <div class="spectra-plot-tools">
                   <div class="segmented-control">
                     <button id="plot-spectra-mode-button" type="button" class="action-button compact-action active">Spectra</button>
@@ -771,6 +775,6 @@
       <footer class="gallery-lightbox-footer"><button id="gallery-lightbox-prev" class="action-button">← Previous</button><span id="gallery-lightbox-position" class="muted"></span><button id="gallery-lightbox-next" class="action-button">Next →</button><button id="gallery-lightbox-overview" class="action-button">Open Overview ↗</button></footer>
     </dialog>
     <script src="/delay_plan.js?v=213"></script>
-    <script src="/app.js?v=216"></script>
+    <script src="/app.js?v=217"></script>
   </body>
 </html>

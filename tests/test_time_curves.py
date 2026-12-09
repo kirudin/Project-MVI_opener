@@ -72,7 +72,7 @@ class CurveParsingTests(unittest.TestCase):
         self.assertFalse(orphan_run['primary_images'] or orphan_run['hidden_images'])
         delay = [item for item in records if item['measurement_kind'] == 'time_resolved']
         self.assertEqual(len(delay), 76)
-        self.assertEqual(sum(item['measurement_kind'] == 'time_series' for item in records), 3)
+        self.assertEqual(sum(item['measurement_kind'] == 'force_distance' for item in records), 3)
         for item in records:
             payload = viewer.parse_text_table(folder / item['path'])
             self.assertTrue(payload['rows'])

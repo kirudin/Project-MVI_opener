@@ -3970,13 +3970,15 @@ function getHyperRenderSize(current, fallbackWidth = 960, fallbackHeight = 280) 
 const curveModeMemory = new Map();
 let activeCurveKind = "spectrum";
 let activeCurveSet = "";
+let activeFdAxis = "";
 let activeCurveRunKey = "";
 const curveKindSelect = document.getElementById("curve-kind");
 function curveKind(record) { return record?.measurement_kind || "spectrum"; }
 function curveRecords(run) { return (run?.spectra || []).filter((item) => curveKind(item) === activeCurveKind &&
+  (activeCurveKind !== "force_distance" || item.x_label === activeFdAxis) &&
   (activeCurveKind !== "time_resolved" || !activeCurveSet || (activeCurveSet === "individual" ? !item.plan_path : item.plan_path === activeCurveSet))); }
-function curveAxisLabel() { return state.curveAxisLabel || (activeCurveKind === "time_resolved" ? "Delay (ps)" : activeCurveKind === "time_series" ? "Time (s)" : "Wavenumber (cm-1)"); }
-function curveAxisUnit() { return state.curveAxisUnit ?? (activeCurveKind === "time_resolved" ? "ps" : activeCurveKind === "time_series" ? "s" : "cm-1"); }
+function curveAxisLabel() { return state.curveAxisLabel || (activeCurveKind === "force_distance" ? activeFdAxis : activeCurveKind === "time_resolved" ? "Delay (ps)" : activeCurveKind === "time_series" ? "Time (s)" : "Wavenumber (cm-1)"); }
+function curveAxisUnit() { return state.curveAxisUnit ?? (activeCurveKind === "force_distance" ? (activeFdAxis.match(/\(([^)]+)\)/)?.[1] || "") : activeCurveKind === "time_resolved" ? "ps" : activeCurveKind === "time_series" ? "s" : "cm-1"); }
 function usesCommonTimeGrid() {
   return activeCurveKind === "time_resolved" && document.getElementById("curve-grid-mode").value === "aligned";
 }
@@ -4048,12 +4050,45 @@ function smoothFiniteTimeSegments(values, windowSize, polyOrder) {
   return result;
 }
 
+function prepareForceDistanceBundles(record, payload, series, options = {}, fileIndex = 0) {
+  const segments = payload.fd_segments || [{start:0,end:payload.rows.length,region:null,direction:"recorded"}];
+  const processed = segments.map(segment => {
+    let y = series.values.slice(segment.start, segment.end).map((value, i) =>
+      Number.isFinite(value) && series.valid?.[segment.start+i] !== false ? value : NaN);
+    if (options.window >= 2) y = smoothFiniteTimeSegments(y, options.window, options.poly);
+    return {...segment, y};
+  });
+  const finite = processed.flatMap(s => s.y).filter(Number.isFinite);
+  if (!finite.length) return [];
+  const low = Math.min(...finite), range = Math.max(1e-12, Math.max(...finite)-low);
+  return processed.map((s, i) => ({
+    label: `${record.name} / Segment ${i+1} · Region ${s.region ?? "?"} · ${s.direction}`,
+    file: record.path, segment: i+1, region: s.region, sampleStart: s.start,
+    time: payload.rows.slice(s.start,s.end).map(row=>row[0]),
+    x: payload.rows.slice(s.start,s.end).map(row=>row[payload.x_index]),
+    y: options.normalize ? s.y.map(y=>(y-low)/range) : s.y,
+    fdOffsetIndex: fileIndex, fdOffsetRange: options.normalize ? 1 : range,
+  }));
+}
+
+function forceDistanceCsv(bundles, signal, axis, processing) {
+  const quote = v => `"${String(v ?? "").replace(/"/g,'""')}"`;
+  const cell = v => Number.isFinite(v) ? v : "";
+  const lines = ["# acquisition order retained; no sorting, interpolation or duplicate averaging",
+    `# processing,${quote(processing)}`,
+    ["file","sample_index","segment","region","time (s)",axis,signal].map(quote).join(",")];
+  for (const b of bundles) b.x.forEach((x,i)=>lines.push([
+    quote(b.file),b.sampleStart+i+1,b.segment,cell(b.region),cell(b.time[i]),cell(x),cell(b.y[i])].join(",")));
+  return lines;
+}
+
 function saveCurveView() {
   if (!activeCurveRunKey) return;
   curveModeMemory.set(`${activeCurveRunKey}:${activeCurveKind}`, {
     series: state.selectedSeriesName, view: state.spectraPlotView,
     axes: [els.xMin.value, els.xMax.value, els.yMin.value, els.yMax.value],
     offset: document.getElementById("curve-time-zero").value,
+    fdAxis: activeFdAxis,
   });
 }
 function syncCurveKind(run, requested = null) {
@@ -4067,6 +4102,8 @@ function syncCurveKind(run, requested = null) {
     activeCurveKind = next;
     activeCurveSet = "";
     const saved = curveModeMemory.get(`${key}:${next}`);
+    const fdAxes = [...new Set((run?.spectra || []).filter(r=>curveKind(r)==="force_distance").map(r=>r.x_label))];
+    activeFdAxis = fdAxes.includes(saved?.fdAxis) ? saved.fdAxis : fdAxes.find(a=>/^Scanner-Z/i.test(a)) || fdAxes[0] || "";
     state.selectedSeriesName = saved?.series || "";
     state.spectraPlotView = saved?.view || null;
     [els.xMin, els.xMax, els.yMin, els.yMax].forEach((input, i) => { input.value = saved?.axes[i] || ""; });
@@ -4083,16 +4120,37 @@ function syncCurveKind(run, requested = null) {
   if (activeCurveKind !== "spectrum") state.spectraViewMode = "spectra";
   if (els.plotHeatmapModeButton) {
     els.plotHeatmapModeButton.disabled = activeCurveKind !== "spectrum";
-    els.plotHeatmapModeButton.title = activeCurveKind !== "spectrum" ? "Time curves retain independent sampling; use overlay view." : "";
+    els.plotHeatmapModeButton.title = activeCurveKind !== "spectrum" ? "Use overlay view to preserve each curve's sampling and sweep order." : "";
   }
   curveKindSelect.value = activeCurveKind;
-  [...curveKindSelect.options].forEach((option) => { option.disabled = !kinds.includes(option.value); });
+  [...curveKindSelect.options].forEach((option) => {
+    option.disabled = !kinds.includes(option.value);
+    option.hidden = option.value === "time_series" && option.disabled;
+  });
+  document.getElementById("fd-controls").hidden = activeCurveKind !== "force_distance";
+  const fdSelect = document.getElementById("fd-axis");
+  const fdAxes = [...new Set((run?.spectra || []).filter(r=>curveKind(r)==="force_distance").map(r=>r.x_label))];
+  fdSelect.replaceChildren(...fdAxes.map(axis=>new Option(axis,axis)));
+  fdSelect.value = activeFdAxis;
   document.getElementById("curve-grid-controls").hidden = activeCurveKind !== "time_resolved";
   document.getElementById("curve-time-controls").hidden = activeCurveKind !== "time_resolved";
   document.getElementById("curve-kind-note").textContent = activeCurveKind === "time_resolved"
     ? ""
+    : activeCurveKind === "force_distance" ? `${activeFdAxis}. Recorded sweep segments stay separate; signal units are unchanged.${activeFdAxis === "Time (s)" ? " No distance/bias column was recorded." : ""}`
     : activeCurveKind === "time_series" ? "Acquisition time in seconds, as recorded in the file header." : "Spectral axis from file header.";
 }
+document.getElementById("fd-axis").addEventListener("change", event => {
+  activeFdAxis = event.target.value;
+  const run = getSelectedRun();
+  if (!curveRecords(run).some(r=>state.selectedSpectra.has(r.path))) curveRecords(run).slice(0,3).forEach(r=>addSelectedSpectrum(r.path));
+  state.selectedSeriesName = "";
+  state.curveAxisLabel = null; state.curveAxisUnit = null;
+  state.spectraPlotView = null;
+  clearAxisInputs(els.xMin,els.xMax,els.yMin,els.yMax);
+  state.hoverGuide = null; state.hoverPinnedGuides = []; state.spectraRangeSelection = null;
+  saveCurveView();
+  renderAll();
+});
 curveKindSelect.addEventListener("change", () => {
   syncCurveKind(getSelectedRun(), curveKindSelect.value);
   renderAll();
@@ -5777,6 +5835,7 @@ function drawPolylineWithNaNGaps(ctx, xValues, yValues, mapX, mapY) {
 }
 
 function clearPlot(message) {
+  document.getElementById("fd-legend").replaceChildren();
   updateSpectraViewControls();
   els.plotSubtitle.textContent = message;
   state.lastPlotBaseSubtitle = message;
@@ -5820,11 +5879,11 @@ function buildOffsetPlotBundles(baseBundles) {
   return baseBundles.map((bundle, index) => {
     const yValues = Array.isArray(bundle?.y) ? bundle.y.map((value) => Number(value)) : [];
     const finite = yValues.filter((value) => Number.isFinite(value));
-    const localRange = finite.length ? Math.max(1e-12, Math.max(...finite) - Math.min(...finite)) : 1;
+    const localRange = bundle.fdOffsetRange ?? (finite.length ? Math.max(1e-12, Math.max(...finite) - Math.min(...finite)) : 1);
     return {
       label: bundle.label,
       x: Array.isArray(bundle?.x) ? bundle.x.slice() : [],
-      y: yValues.map((value) => (Number.isFinite(value) ? value + index * localRange * fineOffset : value)),
+      y: yValues.map((value) => (Number.isFinite(value) ? value + (bundle.fdOffsetIndex ?? index) * localRange * fineOffset : value)),
     };
   });
 }
@@ -6998,7 +7057,7 @@ function getSpectraStatusText() {
   const bits = [];
   if (usesCommonTimeGrid()) bits.push("Linear common grid");
   if (els.normalizeToggle.checked) bits.push("Norm");
-  const useRef = activeCurveKind !== "time_resolved" && !!els.referenceToggle.checked && !!els.referenceSelect.value;
+  const useRef = !["time_resolved", "force_distance"].includes(activeCurveKind) && !!els.referenceToggle.checked && !!els.referenceSelect.value;
   if (useRef) bits.push("Ref");
   const sgWindow = Math.max(0, Math.floor(Number(els.savgolWindow.value || 0)));
   const sgPoly = Math.max(0, Math.floor(Number(els.savgolPoly.value || 1)));
@@ -7532,6 +7591,10 @@ function drawSimplePlot(canvas, bundles, xLabel = "Wavenumber (cm-1)", options =
     ctx.strokeStyle = toRgba(colors[index % colors.length], lineAlpha);
     ctx.lineWidth = lineWidth;
     drawPolylineWithNaNGaps(ctx, bundle.x, bundle.y, geometry.xToPx, geometry.yToPx);
+    if (bundle.x.length === 1 && Number.isFinite(bundle.x[0]) && Number.isFinite(bundle.y[0])) {
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath(); ctx.arc(geometry.xToPx(bundle.x[0]), geometry.yToPx(bundle.y[0]), 3, 0, Math.PI*2); ctx.fill();
+    }
   });
   ctx.restore();
 
@@ -7822,7 +7885,7 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
   const normalize = els.normalizeToggle.checked;
   const savgolWindow = Math.max(0, Math.floor(Number(els.savgolWindow.value || 0)));
   const savgolPoly = Math.max(0, Math.floor(Number(els.savgolPoly.value || 1)));
-  const useReference = activeCurveKind !== "time_resolved" && !!els.referenceToggle.checked && !!els.referenceSelect.value;
+  const useReference = !["time_resolved", "force_distance"].includes(activeCurveKind) && !!els.referenceToggle.checked && !!els.referenceSelect.value;
   const referenceOffset = Number(els.referenceOffset.value || 0);
   let bundles = [];
   state.lastPlotExportBundles = [];
@@ -7835,7 +7898,7 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
       if (renderToken !== state.viewRenderToken) return;
       const chosen =
         payload.series.find((series) => series.name === state.selectedSeriesName) ||
-        (activeCurveKind === "time_resolved" ? null : payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) || payload.series[0]);
+        (["time_resolved", "force_distance"].includes(activeCurveKind) ? null : payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) || payload.series[0]);
       if (chosen) {
         referenceY = chosen.values.slice();
       }
@@ -7851,12 +7914,19 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
       if (!payload) continue;
       const chosen =
         payload.series.find((series) => series.name === state.selectedSeriesName) ||
-        (activeCurveKind === "time_resolved" ? null : payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) || payload.series[0]);
+        (["time_resolved", "force_distance"].includes(activeCurveKind) ? null : payload.series.find((series) => (payload.preferred_series || []).includes(series.name)) || payload.series[0]);
 
       if (!chosen || !payload.rows.length) continue;
 
       state.curveAxisLabel = payload.x_label || curveAxisLabel();
       state.curveAxisUnit = payload.x_unit ?? curveAxisUnit();
+      if (activeCurveKind === "force_distance") {
+        const fdBundles = prepareForceDistanceBundles(record, payload, chosen,
+          {window:savgolWindow, poly:savgolPoly, normalize}, selectedRecords.indexOf(record));
+        bundles.push(...fdBundles);
+        state.lastPlotExportBundles.push(...fdBundles);
+        continue;
+      }
       const shift = activeCurveKind === "time_resolved" ? Number(document.getElementById("curve-time-zero").value || 0) : 0;
       let xValues = payload.rows.map((row) => row[payload.x_index || 0] - (Number.isFinite(shift) ? shift : 0));
       let yValues = chosen.values.map((value, i) => activeCurveKind === "time_resolved" && chosen.valid?.[i] === false ? NaN : value);
@@ -7917,7 +7987,18 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
   if (renderToken !== state.viewRenderToken) return;
 
   els.plotTitle.textContent = "Overlay Plot";
-  state.lastPlotBaseSubtitle = `${bundles.length} files • ${state.selectedSeriesName} • ${curveAxisLabel()}${activeCurveKind === "time_resolved" ? " • t₀ shift " + document.getElementById("curve-time-zero").value + " ps" : ""}`;
+  if (activeCurveKind === "force_distance") {
+    const legend = document.getElementById("fd-legend");
+    legend.replaceChildren();
+    const colors = getPlotColors(bundles.length);
+    bundles.forEach((bundle, i) => {
+      const text = document.createElement("span");
+      text.style.color = colors[i]; text.title = bundle.label;
+      text.textContent = `${i ? " · " : ""}${getCompactSpectrumLabel(bundle.file.split("/").pop())} / Segment ${bundle.segment} (Region ${bundle.region ?? "?"})`;
+      legend.append(text);
+    });
+  }
+  state.lastPlotBaseSubtitle = `${activeCurveKind === "force_distance" ? `${new Set(bundles.map(b=>b.file)).size} files • ${bundles.length} sweep segments` : `${bundles.length} files`} • ${state.selectedSeriesName} • ${curveAxisLabel()}${activeCurveKind === "time_resolved" ? " • t₀ shift " + document.getElementById("curve-time-zero").value + " ps" : ""}`;
   els.plotSubtitle.textContent = `${state.lastPlotBaseSubtitle} • ${getSpectraStatusText()}`;
   state.lastPlotBaseBundles = bundles;
   state.lastPlotSeriesName = state.selectedSeriesName;
@@ -7954,6 +8035,8 @@ function renderDelaySamplingReport(payloads) {
 
 async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   syncCurveKind(run);
+  document.getElementById("fd-legend").replaceChildren();
+  document.getElementById("fd-legend").hidden = activeCurveKind !== "force_distance";
   renderCurveSets(run);
   renderDelaySamplingReport(new Map());
   els.spectrumList.innerHTML = "";
@@ -7983,7 +8066,7 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   const visiblePlans = activeCurveKind === "time_resolved"
     ? (run.delay_plans || []).filter(p => !activeCurveSet || activeCurveSet === p.path) : [];
   if (regularSpectra.length || visiblePlans.length) {
-    appendSpectrumSectionTitle(els.spectrumList, activeCurveKind === "time_resolved" ? "Time-resolved curves" : activeCurveKind === "time_series" ? "Time traces (s)" : "Spectra");
+    appendSpectrumSectionTitle(els.spectrumList, activeCurveKind === "force_distance" ? "F–D / Sweep curves" : activeCurveKind === "time_resolved" ? "Time-resolved curves" : activeCurveKind === "time_series" ? "Time traces (s)" : "Spectra");
     const groups = new Map();
     for (const item of regularSpectra) {
       const key = item.plan_path || "Individual files";
@@ -8008,12 +8091,12 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   await updateSeriesOptions(run, selectedPayloads, renderToken);
   if (renderToken !== state.viewRenderToken) return;
   updateReferenceControls(run);
-  if (activeCurveKind === "time_resolved") {
+  if (["time_resolved", "force_distance"].includes(activeCurveKind)) {
     els.referenceToggle.disabled = true;
     els.referenceSelect.disabled = true;
     els.referenceOffset.disabled = true;
-    els.savgolWindow.disabled = !usesCommonTimeGrid();
-    els.savgolPoly.disabled = !usesCommonTimeGrid();
+    els.savgolWindow.disabled = activeCurveKind === "time_resolved" && !usesCommonTimeGrid();
+    els.savgolPoly.disabled = activeCurveKind === "time_resolved" && !usesCommonTimeGrid();
     document.getElementById("curve-grid-step").disabled = !usesCommonTimeGrid();
   }
   await renderMarkerImage(run, renderToken);
@@ -8047,6 +8130,12 @@ async function exportCurrentPlotCsv(button = null) {
   }
   const bundles = state.lastPlotExportBundles.length ? state.lastPlotExportBundles : state.lastPlotBundles;
   if (!bundles.length) return;
+  if (activeCurveKind === "force_distance") {
+    await exportCsvLines(forceDistanceCsv(bundles, state.lastPlotSeriesName || state.selectedSeriesName,
+      curveAxisLabel(), `${getSpectraStatusText()}; SavGol in acquisition samples within each segment; display offset excluded`),
+      `${sanitizeDownloadPart(state.selectedRunId, "curves")}_force_distance.csv`, button);
+    return;
+  }
   if (activeCurveKind !== "spectrum") {
     // Outer-align exact recorded times. Repeated times occupy separate rows,
     // matched by occurrence within each trace, without averaging or interpolation.

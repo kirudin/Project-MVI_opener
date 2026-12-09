@@ -4,6 +4,24 @@
 
 Current release: `v0.9.0`
 
+## Spectrum and sweep modes
+
+The Spectra tab offers **Wavelength / Wavenumber**, **Time-resolved (ps)** and
+**F–D / Sweep**. Headers determine the mode. Generic acquisition-time traces
+without sweep metadata retain a separate Time trace (s) option when present.
+F–D files with a `FvD Region` column use **Scanner-Z (nm)** or **Bias (V)** as
+their horizontal axis; the Sweep axis selector keeps these units separate.
+Scanner-Z is the recorded actuator coordinate, not a calibrated tip–sample gap.
+Signals retain their recorded units, without conversion to force.
+
+Sweep regions and direction reversals form separate colored traces in acquisition
+order. Repeated coordinates are retained; no time-grid interpolation or averaging
+merges the outward/return branches. SavGol applies within each valid segment,
+with normalization and trace offset shared across one file's segments.
+Window 0 or 1 displays raw signals. Heatmap and reference division are disabled
+for sweeps. CSV stores file, sample index, segment, region, acquisition time,
+sweep coordinate and processed signal in acquisition order, without display offset.
+
 ## Delay / TR Plans
 
 Open the extracted acquisition folder with **Browse Folder**. Delaylim schema 2/3
@@ -19,7 +37,8 @@ repeat has its own shape selection in Hyperspectral. Unreadable Plans are listed
 under the dataset summary instead of silently disappearing.
 AFM spectra use the source image's `AFMSpectrumDesc` file references when unique,
 including files named simply `afmspectrum0000.txt`. Axis headers determine
-Spectrum, Time (s), or Time-resolved (ps), independently of the file name.
+optical spectrum, Time-resolved (ps), F–D / Sweep or generic Time (s),
+independently of the file name.
 
 - **Spectra:** choose a measurement set (all sets, individual files or a Plan),
   with calibrated readback markers and incomplete / sampling-shortfall labels.
@@ -53,7 +72,7 @@ acquisition remains unverified. No measurement data is
 included in Git or portable packages. See `docs/CODEX_HANDOVER.md` for checks.
 
 The December 9 reference additionally validates four schema-3 Line Plans with
-317 available curves, AFM acquisition-time traces alongside delay curves, and
+317 available curves, 5 distance and 6 Bias sweeps alongside delay curves, and
 explicit missing-file handling. Windows frozen-server synthetic tests run in CI;
 real Grid acquisition and the user's interactive Windows session remain unverified.
 

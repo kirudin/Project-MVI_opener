@@ -1059,11 +1059,41 @@ def read_curve_header(path: Path) -> tuple[dict, list[str]]:
 
 def curve_axis(headers: list[str]) -> dict:
     first = headers[0] if headers else "Index"
+    region = next((i for i, name in enumerate(headers) if name.lower().startswith("fvd region")), None)
+    if region is not None:
+        index = next((i for prefix in ("scanner-z (", "bias (")
+                      for i, name in enumerate(headers) if name.lower().startswith(prefix)), 0)
+        label = "Time (s)" if index == 0 and first.lower() in ("s", "time (s)", "time(s)") else headers[index]
+        unit = re.search(r"\(([^)]+)\)", label)
+        return {"measurement_kind": "force_distance", "x_index": index,
+                "x_label": label, "x_unit": unit.group(1) if unit else "",
+                "fd_region_index": region}
     if first.lower() == "delay (ps)":
         return {"measurement_kind": "time_resolved", "x_label": "Delay (ps)", "x_unit": "ps"}
     if first.lower() in ("s", "time (s)", "time(s)"):
         return {"measurement_kind": "time_series", "x_label": "Time (s)", "x_unit": "s"}
-    return {"measurement_kind": "spectrum", "x_label": first, "x_unit": "cm-1" if first.lower() in ("cm-1", "1/cm", "wavenumber", "wavenumber (cm-1)", "wavenumber (1/cm)") else ""}
+    unit = "cm-1" if first.lower() in ("cm-1", "1/cm", "wavenumber", "wavenumber (cm-1)", "wavenumber (1/cm)") else "nm" if first.lower() in ("wavelength (nm)", "wavelength(nm)", "nm") else ""
+    return {"measurement_kind": "spectrum", "x_label": first, "x_unit": unit}
+
+
+def force_distance_segments(rows, axis):
+    """Partition acquisition rows without sorting/averaging a hysteresis loop."""
+    segments = []
+    start, direction = 0, 0
+    x_index, region_index = axis['x_index'], axis['fd_region_index']
+    for i in range(1, len(rows) + 1):
+        if i < len(rows):
+            delta = rows[i][x_index] - rows[i-1][x_index]
+            sign = 1 if delta > 0 else -1 if delta < 0 else 0
+            boundary = rows[i][region_index] != rows[i-1][region_index] or (direction and sign and sign != direction)
+            if not boundary:
+                direction = sign or direction
+                continue
+        region = rows[start][region_index]
+        segments.append({'start': start, 'end': i, 'region': region if math.isfinite(region) else None,
+                         'direction': 'increasing' if direction > 0 else 'decreasing' if direction < 0 else 'hold'})
+        start, direction = i, 0
+    return segments
 
 
 def diagnose_delay_sampling(headers: list[str], rows: list[list[float]], metadata: dict) -> dict:
@@ -1144,13 +1174,16 @@ def parse_text_table(path: Path) -> dict:
     else:
         data_lines = lines
 
-    delay_table = bool(headers) and curve_axis(headers)["measurement_kind"] == "time_resolved"
+    axis = curve_axis(headers)
+    delay_table = axis["measurement_kind"] == "time_resolved"
+    fd_table = axis["measurement_kind"] == "force_distance"
+    strict_table = delay_table or fd_table
     for data_line_number, line in enumerate(data_lines, 1):
-        if delay_table and line.startswith("#"):
+        if strict_table and line.startswith("#"):
             continue
         parts = split_row(line)
-        if delay_table and (len(parts) != len(headers) or not all(is_numeric_token(token) for token in parts)):
-            raise ValueError(f"{path.name}: malformed delay row {data_line_number}; expected {len(headers)} numeric columns")
+        if strict_table and (len(parts) != len(headers) or not all(is_numeric_token(token) for token in parts)):
+            raise ValueError(f"{path.name}: malformed curve row {data_line_number}; expected {len(headers)} numeric columns")
         if not parts:
             continue
         numeric: list[float] = []
@@ -1162,6 +1195,8 @@ def parse_text_table(path: Path) -> dict:
         if numeric:
             if delay_table and (not math.isfinite(numeric[0]) or ("Position (um)" in headers and not math.isfinite(numeric[headers.index("Position (um)")]))):
                 raise ValueError(f"{path.name}: non-finite delay/position at data row {data_line_number}")
+            if fd_table and not all(math.isfinite(numeric[i]) for i in (0, axis['x_index'])):
+                raise ValueError(f"{path.name}: non-finite time/sweep axis at data row {data_line_number}")
             rows.append(numeric)
 
     if rows and not headers:
@@ -1188,12 +1223,14 @@ def parse_text_table(path: Path) -> dict:
         values = [row[index] for row in trimmed_rows]
         if axis["measurement_kind"] == "time_resolved" and (name.lower().startswith("valid:") or name == "Position (um)"):
             continue
+        if fd_table and (index in (axis['x_index'], axis['fd_region_index']) or name.lower().startswith('valid:')):
+            continue
         valid_name = f"Valid:{name}"
         valid_index = headers.index(valid_name) if valid_name in headers else None
         valid = [row[valid_index] == 1 for row in trimmed_rows] if valid_index is not None else [True] * len(values)
-        if axis["measurement_kind"] == "time_resolved":
+        if strict_table:
             valid = [flag and math.isfinite(value) for flag, value in zip(valid, values)]
-        series.append({"name": name, "index": index, "values": [value if math.isfinite(value) else None for value in values] if delay_table else values, "valid": valid})
+        series.append({"name": name, "index": index, "values": [value if math.isfinite(value) else None for value in values] if strict_table else values, "valid": valid})
         if not name.lower().startswith("valid:"):
             preferred_series.append(name)
 
@@ -1204,11 +1241,12 @@ def parse_text_table(path: Path) -> dict:
         **axis,
         "metadata": metadata,
         "delay_diagnostics": diagnose_delay_sampling(headers, trimmed_rows, metadata) if axis["measurement_kind"] == "time_resolved" else None,
+        **({"fd_segments": force_distance_segments(trimmed_rows, axis)} if fd_table else {}),
         "headers": headers,
-        "rows": [[value if math.isfinite(value) else None for value in row] for row in trimmed_rows] if delay_table else trimmed_rows,
+        "rows": [[value if math.isfinite(value) else None for value in row] for row in trimmed_rows] if strict_table else trimmed_rows,
         "series": series,
         "preferred_series": preferred_series,
-        "x_index": 0,
+        "x_index": axis.get("x_index", 0),
     }
 
 

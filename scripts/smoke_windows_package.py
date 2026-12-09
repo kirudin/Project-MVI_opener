@@ -47,6 +47,13 @@ def main():
         (root / 'synthetic.txt').write_text('XScanRange: 8\nYScanRange: 4\n'
             'AFMSpectrumDescBegin\nFileName: afmspectrum0000.txt\nAFMSpectrumDescEnd\n')
         (root / 'afmspectrum0000.txt').write_text('#Wavenumber (1/cm)\tPiF (V)\n800\t0.1\n810\t0.2\n')
+        for number, axis in ((1, 'Scanner-Z (nm)'), (2, 'Bias (V)')):
+            name = f'afmspectrum{number:04d}.txt'
+            with (root / 'synthetic.txt').open('a') as metadata:
+                metadata.write(f'AFMSpectrumDescBegin\nFileName: {name}\n'
+                               'SpectrumType: ForceVsDistance\nAFMSpectrumDescEnd\n')
+            (root / name).write_text(f'#s\tSignal (V)\t{axis}\tFvD Region (rgn)\n'
+                                    '0\t1\t0\t-1\n1\t2\t1\t-1\n2\t3\t1\t0\n3\t4\t0\t0\n')
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]
@@ -78,15 +85,24 @@ def main():
                 assert summary['run_count'] == 1, summary
                 run = summary['runs'][0]
                 assert len(run['delay_plans']) == 2
-                assert run['spectrum_count'] == 11
+                assert run['spectrum_count'] == 13
                 afm = next(r for r in run['spectra'] if r['name'] == 'afmspectrum0000.txt')
                 assert afm['measurement_kind'] == 'spectrum' and 'plan_path' not in afm
+                assert 'value="force_distance"' in html and 'id="fd-axis"' in html
+                for number, axis in ((1, 'Scanner-Z (nm)'), (2, 'Bias (V)')):
+                    record = next(r for r in run['spectra'] if r['name'] == f'afmspectrum{number:04d}.txt')
+                    assert record['measurement_kind'] == 'force_distance'
+                    data = json.loads(get('/api/text-data?path=' + urllib.parse.quote(record['path'])))
+                    assert data['x_label'] == axis and data['x_index'] == 2
+                    assert [r[2] for r in data['rows']] == [0, 1, 1, 0]
+                    assert [(s['start'], s['end']) for s in data['fd_segments']] == [(0, 2), (2, 4)]
+                    assert data['preferred_series'] == ['Signal (V)']
                 for path, value in (('synthetic_plan-legacy.json', 1), ('synthetic_plan-1/plan.json', 999)):
                     plan = json.loads(get('/api/delay-plan?path=' + urllib.parse.quote(path)))
                     assert plan['saved_count'] == 5
                     assert plan['points'][0]['data']['series'][0]['values'][0] == value
                 print('PASS: frozen Windows server, portable assets, Unicode path, AFM ownership, '
-                      'legacy/current Plans and duplicate-basename isolation')
+                      'legacy/current Plans, duplicate-basename isolation, Z/Bias sweep axes and segments')
             except BaseException:
                 stop_server(proc)
                 log.seek(0)
