@@ -4048,7 +4048,7 @@ function saveCurveView() {
 }
 function syncCurveKind(run, requested = null) {
   const key = `${state.summary?.dataset_dir || ""}:${run?.id || ""}`;
-  const kinds = [...new Set((run?.spectra || []).map(curveKind))];
+  const kinds = [...new Set([...(run?.spectra || []).map(curveKind), ...(run?.delay_plans?.length ? ["time_resolved"] : [])])];
   const changedRun = key !== activeCurveRunKey;
   const next = requested || (!changedRun && kinds.includes(activeCurveKind) ? activeCurveKind : kinds.includes("time_resolved") ? "time_resolved" : kinds[0] || "spectrum");
   if (changedRun || next !== activeCurveKind) {
@@ -5650,6 +5650,59 @@ function appendSpectrumSectionTitle(container, title) {
   heading.className = "spectrum-section-title";
   heading.textContent = title;
   container.appendChild(heading);
+}
+
+const spectrumPlanExpansion = new Map();
+
+function appendSpectrumPlan(container, run, plan, items) {
+  const index = run.delay_plans.findIndex(p => p.path === plan.path) + 1;
+  const key = JSON.stringify([state.summary?.dataset_dir, run.id, plan.path]);
+  const selected = items.filter(item => state.selectedSpectra.has(item.path)).length;
+  const details = document.createElement("details");
+  details.className = "spectrum-plan-group";
+  details.dataset.planPath = plan.path;
+  details.open = spectrumPlanExpansion.get(key) ?? (activeCurveSet === plan.path || selected > 0);
+  const summary = document.createElement("summary");
+  const title = document.createElement("span");
+  title.className = "spectrum-plan-title";
+  title.textContent = `Plan ${index}`;
+  title.title = plan.label;
+  const count = document.createElement("span");
+  count.className = "spectrum-plan-count";
+  count.textContent = `${selected}/${items.length} selected`;
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "action-button compact-action spectrum-plan-check";
+  const allChecked = items.length > 0 && selected === items.length;
+  toggle.textContent = allChecked ? "Uncheck All" : "Check All";
+  toggle.setAttribute("aria-label", `Plan ${index}: ${toggle.textContent}`);
+  toggle.disabled = !items.length;
+  toggle.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    spectrumPlanExpansion.set(key, details.open);
+    for (const item of items) {
+      if (allChecked) removeSelectedSpectrum(item.path);
+      else addSelectedSpectrum(item.path);
+    }
+    renderAll();
+  });
+  summary.append(title, count, toggle);
+  details.append(summary);
+  const body = document.createElement("div");
+  body.className = "spectrum-plan-body";
+  if (!items.length) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = `No saved curves · ${plan.phase}`;
+    body.append(note);
+  }
+  for (const item of items) appendSpectrumRow(body, item);
+  details.append(body);
+  details.addEventListener("toggle", () => {
+    if (details.isConnected) spectrumPlanExpansion.set(key, details.open);
+  });
+  container.append(details);
 }
 
 function appendSpectrumRow(container, item) {
@@ -7894,7 +7947,7 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   renderCurveSets(run);
   renderDelaySamplingReport(new Map());
   els.spectrumList.innerHTML = "";
-  if (!run || !run.spectra.length) {
+  if (!run || (!run.spectra.length && !run.delay_plans?.length)) {
     updateMarkerChannelOptions(run);
     const alternativeRun = state.summary?.runs.find((item) => item.spectrum_count > 0);
     els.spectraEmptyActions.classList.toggle("hidden", !alternativeRun);
@@ -7921,21 +7974,22 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   updateCheckAllButton(run);
   const regularSpectra = curveRecords(run).filter((item) => !isPowerSpectrumRecord(item));
   const powerSpectra = curveRecords(run).filter((item) => isPowerSpectrumRecord(item));
-  if (regularSpectra.length) {
+  const visiblePlans = activeCurveKind === "time_resolved"
+    ? (run.delay_plans || []).filter(p => !activeCurveSet || activeCurveSet === p.path) : [];
+  if (regularSpectra.length || visiblePlans.length) {
     appendSpectrumSectionTitle(els.spectrumList, activeCurveKind === "time_resolved" ? "Time-resolved curves" : activeCurveKind === "time_series" ? "Time traces (s)" : "Spectra");
     const groups = new Map();
     for (const item of regularSpectra) {
-      const key = item.plan_label || "Individual files";
+      const key = item.plan_path || "Individual files";
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     }
     for (const [label, items] of groups) {
-      if (groups.size > 1) {
-        const index=(run.delay_plans || []).findIndex(p=>p.path===items[0].plan_path);
-        appendSpectrumSectionTitle(els.spectrumList,index>=0?`Plan ${index+1}`:label);
-      }
+      if (items[0].plan_path) continue;
+      if (visiblePlans.length) appendSpectrumSectionTitle(els.spectrumList, label);
       for (const item of items) appendSpectrumRow(els.spectrumList, item);
     }
+    for (const plan of visiblePlans) appendSpectrumPlan(els.spectrumList, run, plan, groups.get(plan.path) || []);
   }
   if (powerSpectra.length) {
     appendSpectrumSectionTitle(els.spectrumList, "Power Spectra");

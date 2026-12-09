@@ -1,5 +1,22 @@
 # Codex Handover (Project-MVI_opener)
 
+## Plan list folding and selection — 2026-12-09
+
+- Based on pushed `31521e4`, on `codex/delay-plan-hyperspectral`; these UI changes
+  are included in the user-requested branch commit/push. Main remains unmerged.
+- Spectra Plan groups use native details/summary with selected/total counts and
+  a per-Plan Check All / Uncheck All button. The button works while collapsed,
+  affects only its Plan, and does not toggle expansion. Collapse leaves selected
+  spectra, plot, markers and export unchanged. Open/closed state is held in memory
+  by dataset + run + manifest path, and survives redraws and set filtering.
+- Default expansion shows groups with selected curves (or the explicitly chosen
+  set). Empty Plans remain visible with disabled selection buttons, including
+  runs with no saved spectra. Regular non-Plan spectra retain the previous list.
+- Checked in Chrome with the actual reference data: 3-Plan selection isolation,
+  keyboard expand/collapse, selected counts, expansion across redraw, and a
+  7-Plan run containing 3 empty Plans. JS syntax / diff checks passed. Portable
+  frontend copies synchronized. Screenshot `/tmp/mvi-plan-folders.png` is local.
+
 ## Delay defaults and set navigation — 2026-12-09 (follow-up)
 
 - Previous implementation is committed and pushed as `a6fbab9` on

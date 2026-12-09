@@ -2452,3 +2452,10 @@ body:has(#gallery-lightbox[open]) { overflow: hidden; }
 .curve-time-fields { display:flex; gap:14px; flex-wrap:wrap; align-items:end; margin:12px 0; }
 .curve-time-fields > * { flex:0 1 210px; }
 .curve-time-fields input, .curve-time-fields select { width:100%; }
+.spectrum-plan-group { border:1px solid var(--border); border-radius:10px; padding:0 8px; }
+.spectrum-plan-group > summary { cursor:pointer; padding:9px 0; font-size:.75rem; }
+.spectrum-plan-title { font-weight:700; }
+.spectrum-plan-count { margin-left:6px; color:var(--muted); font-size:.7rem; }
+.spectrum-plan-group .spectrum-plan-check { width:auto; padding:4px 6px; margin-left:6px; font-size:.65rem; }
+.spectrum-plan-body { display:grid; gap:6px; padding-bottom:8px; }
+.spectrum-plan-group > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

@@ -14,6 +14,10 @@ be opened by itself; without the source image it shows the recorded scan frame.
 - **Spectra:** choose a measurement set (all sets, individual files or a Plan),
   with calibrated readback markers and incomplete / sampling-shortfall labels.
   **View Plan** opens that exact set in Hyperspectral.
+  Plan headers expand/collapse their curve lists and show selected/total counts.
+  Each header has its own Check All / Uncheck All; collapsing keeps selection
+  and plotted curves intact. Expansion is remembered per dataset/run/Plan for
+  the current browser session, including across redraws and set filters.
 - **Hyperspectral → Measurement → Delay / TR Plan:** select a Plan, shape and
   signal. Grid shapes show a delay slice; Line shapes show distance × delay.
   Click map markers or cells to select curves, scrub delay with the slider,
