@@ -2,6 +2,17 @@
 
 ## December 9 archive: actual schema-3 failure — 2026-12-09
 
+- Fix committed/pushed as `d4922a4` on `codex/plan-manifest-linking`.
+  New Windows build, source tests and schema-3 frozen-server smoke test passed:
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48237108402
+  Current downloadable artifact (replaces the older 555bf09 package):
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48237108402/artifacts/16252089164
+  Local verified copy: `outputs/AFMQuickViewer_Windows_v0.9.0_d4922a4.zip`,
+  20,028,538 bytes; SHA-256
+  `f976368f6b57a8c7664d82d9d6b363e75dae6006cfdb644ee290e21c91de5bef`.
+  ZIP source text/assets match after Windows line-ending normalization; both
+  executables are present, with no measurement files or persistent user state.
+  Actual research ZIP was tested on macOS; CI uses synthetic data on Windows.
 - User supplied `261209_WSe2_MoOCl2.zip` in the previously supplied Dropbox data
   directory. ZIP SHA-256: `5893f026de45c138b6d5d36acdb71deea4a7c337e229db0e9ca1f2972fed6ec3`.
   Source ZIP preserved; extraction/audit is Git-ignored under
