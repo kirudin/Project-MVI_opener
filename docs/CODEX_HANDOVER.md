@@ -1,5 +1,17 @@
 # Codex Handover (Project-MVI_opener)
 
+## Main integration — 2026-12-09
+
+- User confirmed the updated features work and requested merging/pushing main.
+  Fast-forwarded main from `ecd2a07` to feature tip `e4bb1e4` without conflicts;
+  all nine branch commits are retained. This includes Plan association/schema-3
+  fixes, F–D/Sweep mode, time-resolved heatmaps and portable Windows build support.
+- Application code is identical to the already verified feature branch; no new
+  implementation changes during integration. Validation/package records below
+  remain applicable. Their earlier "main unchanged" notes describe prior states.
+- Continue new development from main. The merged temporary branch can be removed
+  after confirming the remote main contains its tip.
+
 ## Time-resolved heatmap — 2026-12-09
 
 - Enabled Spectra Heatmap for Time-resolved common-grid mode. A stale optical-only
