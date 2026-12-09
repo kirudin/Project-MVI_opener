@@ -1,5 +1,29 @@
 # Codex Handover (Project-MVI_opener)
 
+## Windows rebuilt package — 2026-12-09
+
+- User-authorized branch commits/push: `f99ae40` contains the association fixes,
+  shortcut removal and CI build; `555bf09` fixes test process-tree cleanup.
+  Branch is `codex/plan-manifest-linking`; main remains unchanged.
+- Successful native Windows build and frozen-server HTTP smoke test:
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48227553935
+- Download artifact (expires January 8, 2027):
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48227553935/artifacts/16248144824
+  Source revision is `555bf09f0a836ee7ffe84db5f444082979e26061`, also recorded
+  inside the bundle's BUILD_INFO.txt. Both launcher/server EXEs were rebuilt.
+- Checked on Windows: source tests and actual frozen-server startup, UI assets,
+  Korean/space-containing dataset path, explicit AFM ownership, legacy/current
+  Plans, same-basename signal isolation. The first run passed functional checks
+  but failed cleanup because PyInstaller's child kept a log handle open; the
+  second run terminates its own process tree and completes all steps.
+- Locally downloaded and verified ZIP SHA-256, payload/source equality, both
+  PE executable headers, required assets and absence of user data/state:
+  `outputs/AFMQuickViewer_Windows_v0.9.0_555bf09.zip` (Git-ignored, 20,026,865 bytes).
+  SHA-256: `de8cc8c619953fa524407b17017b5258e6307670945d9ac18252a02ae92b7857`.
+- Extract the entire ZIP into a fresh directory and run run_windows.bat after
+  stopping old viewer processes on port 8123. The user's own Windows data and
+  interactive browser/launcher flow still require their confirmation.
+
 ## Plan association correction — 2026-12-09
 
 - Branch `codex/plan-manifest-linking`, based on main `ecd2a07`. User requested
