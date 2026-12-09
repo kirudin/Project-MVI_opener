@@ -4117,10 +4117,13 @@ function syncCurveKind(run, requested = null) {
       curveRecords(run).slice(0, 3).forEach((item) => addSelectedSpectrum(item.path));
     }
   }
-  if (activeCurveKind !== "spectrum") state.spectraViewMode = "spectra";
+  const heatmapSupported = activeCurveKind === "spectrum" || usesCommonTimeGrid();
+  if (!heatmapSupported) state.spectraViewMode = "spectra";
   if (els.plotHeatmapModeButton) {
-    els.plotHeatmapModeButton.disabled = activeCurveKind !== "spectrum";
-    els.plotHeatmapModeButton.title = activeCurveKind !== "spectrum" ? "Use overlay view to preserve each curve's sampling and sweep order." : "";
+    els.plotHeatmapModeButton.disabled = !heatmapSupported;
+    els.plotHeatmapModeButton.title = heatmapSupported ? "" : activeCurveKind === "time_resolved"
+      ? "Select Common grid in Time settings to compare curves as a heatmap."
+      : "Use overlay view to preserve each curve's sampling and sweep order.";
   }
   curveKindSelect.value = activeCurveKind;
   [...curveKindSelect.options].forEach((option) => {
@@ -5910,6 +5913,7 @@ function updateSpectraViewControls() {
 }
 
 function getSpectraHeatmapData(bundles = state.lastPlotExportBundles) {
+  if (activeCurveKind !== "spectrum" && !usesCommonTimeGrid()) return null;
   if (!Array.isArray(bundles) || !bundles.length) return null;
   const validBundles = bundles.filter((bundle) => Array.isArray(bundle?.x) && Array.isArray(bundle?.y) && bundle.x.length && bundle.y.length);
   if (!validBundles.length) return null;
@@ -5925,7 +5929,7 @@ function getSpectraHeatmapData(bundles = state.lastPlotExportBundles) {
   let rowLabels = baseRowLabels.slice();
   let xLabel = curveAxisLabel();
   let yLabel = "Trace index";
-  let rawRows = validBundles.map((bundle) => bundle.y.slice(0, minLen).map((value) => Number(value)));
+  let rawRows = validBundles.map((bundle) => bundle.y.slice(0, minLen).map((value) => Number.isFinite(value) ? value : NaN));
   if (state.spectraHeatmapTranspose) {
     const transposedRows = [];
     for (let columnIndex = 0; columnIndex < minLen; columnIndex += 1) {
@@ -5935,7 +5939,7 @@ function getSpectraHeatmapData(bundles = state.lastPlotExportBundles) {
     xValues = baseYValues.slice();
     yValues = baseXValues.slice();
     columnLabels = baseRowLabels.slice();
-    rowLabels = baseXValues.map((value) => formatNumber(value, 2));
+    rowLabels = baseXValues.map(String);
     xLabel = "Trace index";
     yLabel = curveAxisLabel();
   }
@@ -6031,15 +6035,15 @@ function drawSpectraHeatmap(heatmap, selectedSeriesName) {
   const yTickCount = Math.min(heatmap.yValues.length - 1, 4);
   for (let i = 0; i <= yTickCount; i += 1) {
     const t = yTickCount === 0 ? 0 : i / yTickCount;
-    const y = height - padding.bottom - t * geometry.innerHeight;
-    const value = yMin + t * Math.max(1e-12, yMax - yMin);
+    const value = heatmap.yValues[Math.round(t * (heatmap.yValues.length - 1))];
+    const y = yToPx(value);
     ctx.strokeStyle = state.selectedPlotBg === "light" ? "rgba(16,37,60,0.1)" : "rgba(255,255,255,0.08)";
     ctx.beginPath();
     ctx.moveTo(padding.left - 4, y);
     ctx.lineTo(padding.left, y);
     ctx.stroke();
     ctx.fillStyle = uiColors.text;
-    ctx.fillText(formatNumber(value, 0), 18, y + 4);
+    ctx.fillText(formatNumber(value, state.spectraHeatmapTranspose ? 2 : 0), 18, y + 4);
   }
   ctx.save();
   ctx.translate(14, height / 2);
@@ -6057,13 +6061,13 @@ function renderSpectraPlotFromState() {
   }
   updateSpectraViewControls();
   state.lastPlotBundles = buildOffsetPlotBundles(state.lastPlotBaseBundles);
-  els.plotTitle.textContent = state.spectraViewMode === "heatmap" ? "Spectra Heatmap" : "Overlay Plot";
+  els.plotTitle.textContent = state.spectraViewMode === "heatmap" ? (activeCurveKind === "time_resolved" ? "Time-resolved Heatmap" : "Spectra Heatmap") : "Overlay Plot";
   const heatmapModeText =
     state.spectraHeatmapNormalizeAxis === "none"
       ? `Heatmap • Raw • ${getHeatmapRenderModeLabel(state.spectraHeatmapRenderMode)}`
       : `Heatmap • ${state.spectraHeatmapNormalizeAxis.toUpperCase()} norm • ${getHeatmapRenderModeLabel(state.spectraHeatmapRenderMode)}`;
   const transposeText = state.spectraHeatmapTranspose ? " • Transposed" : "";
-  els.plotSubtitle.textContent = `${state.lastPlotBaseSubtitle} • ${state.spectraViewMode === "heatmap" ? `${heatmapModeText}${transposeText}` : getSpectraStatusText()}`;
+  els.plotSubtitle.textContent = `${state.lastPlotBaseSubtitle} • ${state.spectraViewMode === "heatmap" ? `${heatmapModeText}${transposeText} • ${getSpectraStatusText()}` : getSpectraStatusText()}`;
   if (state.spectraViewMode === "heatmap") {
     state.spectraPlotGeometry = null;
     state.hoverGuide = null;
@@ -8111,13 +8115,17 @@ async function exportCurrentPlotCsv(button = null) {
     const lines = [];
     const normText = state.spectraHeatmapNormalizeAxis === "none" ? "Raw" : `${state.spectraHeatmapNormalizeAxis.toUpperCase()} norm`;
     const transposeText = state.spectraHeatmapTranspose ? " • Transposed" : "";
+    if (activeCurveKind === "time_resolved") {
+      lines.push(`# x=${heatmapData.xLabel}; y=${heatmapData.yLabel}; blank=unmeasured/invalid; display offset excluded`);
+      lines.push(`# ${getSpectraStatusText()}; time-zero shift (ps)=${document.getElementById("curve-time-zero").value}; ${document.getElementById("curve-grid-status").textContent}`);
+    }
     lines.push([JSON.stringify(`${state.lastPlotSeriesName || state.selectedSeriesName} • Heatmap • ${normText}${transposeText}`)].join(","));
     lines.push([JSON.stringify(heatmapData.yLabel || "Row"), ...heatmapData.columnLabels.map((value) => JSON.stringify(value ?? ""))].join(","));
     heatmapData.rowLabels.forEach((label, rowIndex) => {
       const row = [JSON.stringify(label || `Trace ${rowIndex + 1}`)];
       const zRow = Array.isArray(heatmapData.zRows[rowIndex]) ? heatmapData.zRows[rowIndex] : [];
       for (let i = 0; i < heatmapData.xValues.length; i += 1) {
-        row.push(zRow[i] ?? "");
+        row.push(Number.isFinite(zRow[i]) ? zRow[i] : "");
       }
       lines.push(row.join(","));
     });

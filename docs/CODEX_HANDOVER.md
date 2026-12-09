@@ -1,5 +1,23 @@
 # Codex Handover (Project-MVI_opener)
 
+## Time-resolved heatmap — 2026-12-09
+
+- Enabled Spectra Heatmap for Time-resolved common-grid mode. A stale optical-only
+  UI guard had disabled it. Raw time samples, generic seconds and F–D retain
+  overlay-only behavior to avoid treating mismatched/reversing axes as a matrix.
+- Heatmap uses the processed overlay/export bundles, excluding display offsets;
+  selection order defines the trace axis. Missing/invalid samples remain NaN
+  internally and blank in CSV. Transposed CSV time labels keep full precision.
+  CSV records axes, common-grid spacing, time shift and processing; plot subtitle
+  retains SavGol status. Y ticks now use actual cell centers/trace indices.
+- Validation: new test_time_heatmap.cjs covers union grid, gaps, normalization,
+  transpose precision and CSV blanks. Existing time-grid, F–D, Delay Plan and
+  curve-export suites pass. Actual 160-curve Plan tested in Chrome against every
+  processed matrix/CSV value; transpose/normalization, SG redraw, raw-mode/F–D
+  guards and 1024px layout checked. Temporary data copy protects user state.
+  Local artifacts: `/tmp/mvi-time-heatmap.png`, `/tmp/mvi-time-heatmap.csv`.
+- Portable UI copies synchronized; app query 218. Windows build record follows.
+
 ## F–D / sweep mode — 2026-12-09
 
 - Branch `codex/plan-manifest-linking`; v0.9.0, main unchanged. The December 9

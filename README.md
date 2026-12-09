@@ -64,6 +64,11 @@ independently of the file name.
 - **Curves CSV:** `time_ps` index column and one column per selected point.
   **Slice CSV:** Y-row/X-column grid matrix with delay, coordinates, source and
   processing metadata in `#` comment lines. PNG uses the displayed processing.
+- **Spectra → Time-resolved → Heatmap:** delay (ps) × selected curve index,
+  using the same common grid and SavGol values as the overlay, without trace
+  offsets. Missing samples stay blank. Supports X/Y normalization, Transpose,
+  PNG and matrix CSV export with processing metadata. Original-sample mode
+  uses overlay only; select Common grid in Time settings to enable Heatmap.
 
 Local validation: 17 real Point/Line Plans (32 saved curves), including three
 legacy Plans previously misclassified as individual files, plus a synthetic
