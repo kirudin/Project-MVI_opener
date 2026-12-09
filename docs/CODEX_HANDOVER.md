@@ -2,6 +2,9 @@
 
 ## v0.9.0 integration — 2026-12-09
 
+- All Delay Plan, defaults, folding/selection and v0.9.0 version commits are
+  merged into main. The merged source tree matches the validated release branch;
+  earlier sections describing pending merges are historical.
 - User requested main merge/push and version bump after the Plan folding commit
   `bf37657`. Release version is now 0.9.0 (UI/server/export metadata).
 - Portable directories are `mac_setup_v0.9.0` and `windows_setup_v0.9.0`;
