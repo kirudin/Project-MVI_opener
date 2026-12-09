@@ -16,7 +16,18 @@
   processed matrix/CSV value; transpose/normalization, SG redraw, raw-mode/F–D
   guards and 1024px layout checked. Temporary data copy protects user state.
   Local artifacts: `/tmp/mvi-time-heatmap.png`, `/tmp/mvi-time-heatmap.csv`.
-- Portable UI copies synchronized; app query 218. Windows build record follows.
+- Portable UI copies synchronized; app query 218. Feature commit `9941a28`
+  pushed to `codex/plan-manifest-linking`; main unchanged. Native Windows build,
+  Python source tests and frozen-server smoke tests passed:
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48240792797
+  Latest downloadable package:
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48240792797/artifacts/16253328818
+  Verified local copy: `outputs/AFMQuickViewer_Windows_v0.9.0_9941a28.zip`,
+  20,032,513 bytes; SHA-256
+  `793d2be06c00197ba3352cc8d2185093ffefe1c3e7211fd82be3099ba02b3133`.
+  Source/assets match after line-ending normalization; both EXEs and BUILD_INFO
+  checked; no user data/state bundled. Heatmap browser validation was on macOS;
+  the user's interactive Windows session remains unverified.
 
 ## F–D / sweep mode — 2026-12-09
 
