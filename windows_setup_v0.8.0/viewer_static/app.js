@@ -2903,6 +2903,17 @@ function getMarkerRange() {
   return clampColorRange(els.markerLow.value, els.markerHigh.value);
 }
 
+function fittedImageRect(sourceWidth, sourceHeight, width, height) {
+  const scale = Math.min(width / sourceWidth, height / sourceHeight);
+  const imageWidth = sourceWidth * scale;
+  const imageHeight = sourceHeight * scale;
+  return { x: (width - imageWidth) / 2, y: (height - imageHeight) / 2, width: imageWidth, height: imageHeight };
+}
+
+function markerPointInImage(position, rect) {
+  return { x: rect.x + position.norm_x * rect.width, y: rect.y + position.norm_y * rect.height };
+}
+
 function renderHeatmapToCanvas(canvas, preview, width, height, lowPercent, highPercent) {
   const ctx = setCanvasSize(canvas, width, height);
   ctx.clearRect(0, 0, width, height);
@@ -2942,12 +2953,9 @@ function renderHeatmapToCanvas(canvas, preview, width, height, lowPercent, highP
 
   heatmapScratchCtx.putImageData(image, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  const scale = Math.min(width / heatmapScratchCanvas.width, height / heatmapScratchCanvas.height);
-  const drawWidth = heatmapScratchCanvas.width * scale;
-  const drawHeight = heatmapScratchCanvas.height * scale;
-  const x = (width - drawWidth) / 2;
-  const y = (height - drawHeight) / 2;
-  ctx.drawImage(heatmapScratchCanvas, x, y, drawWidth, drawHeight);
+  const rect = fittedImageRect(preview.width, preview.height, width, height);
+  ctx.drawImage(heatmapScratchCanvas, rect.x, rect.y, rect.width, rect.height);
+  return rect;
 }
 
 async function loadPalette() {
@@ -5617,6 +5625,10 @@ function appendSpectrumRow(container, item) {
     else removeSelectedSpectrum(item.path);
     renderAll();
   });
+  if (item.plan_path) {
+    row.querySelector("strong").textContent = `Point ${item.plan_index}${item.plan_status === "incomplete" ? " · incomplete" : item.sampling_shortfall ? " · fewer samples" : ""}`;
+    row.title = `${item.plan_label} / ${item.name}`;
+  }
   container.appendChild(row);
 }
 
@@ -6236,7 +6248,8 @@ function createMarkerExportCanvas() {
   const selectedOrder = getActiveSpectrumRecords(getSelectedRun()).filter((item) => item.position).map((item) => item.path);
   const selectedIndex = new Map(selectedOrder.map((path, index) => [path, index]));
   const selectedColors = getPlotColors(selectedOrder.length);
-  const positioned = getSelectedRun()?.spectra.filter((item) => item.position) || [];
+  const positioned = curveRecords(getSelectedRun()).filter((item) => item.position);
+  const imageRect = fittedImageRect(preview.width, preview.height, cssWidth, cssHeight);
 
   ctx.save();
   ctx.textAlign = "center";
@@ -6244,8 +6257,9 @@ function createMarkerExportCanvas() {
   ctx.font = `${Math.max(9, Math.round(10 * Math.min(scaleX, scaleY)))}px system-ui, sans-serif`;
   for (const item of positioned) {
     const number = selectedIndex.has(item.path) ? selectedIndex.get(item.path) : -1;
-    const x = item.position.norm_x * cssWidth * scaleX;
-    const y = item.position.norm_y * cssHeight * scaleY;
+    const point = markerPointInImage(item.position, imageRect);
+    const x = point.x * scaleX;
+    const y = point.y * scaleY;
     const radius = 5 * Math.min(scaleX, scaleY);
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -7343,7 +7357,7 @@ function drawSimplePlot(canvas, bundles, xLabel = "Wavenumber (cm-1)", options =
     .map((bundle) => {
       const points = bundle.x
         .map((xValue, index) => [Number(xValue), Number(bundle.y[index])])
-        .filter(([xValue, yValue]) => Number.isFinite(xValue) && Number.isFinite(yValue))
+        .filter(([xValue, yValue]) => Number.isFinite(xValue) && (options.preserveGaps || Number.isFinite(yValue)))
         .sort((a, b) => a[0] - b[0]);
       return {
         label: bundle.label,
@@ -7351,7 +7365,7 @@ function drawSimplePlot(canvas, bundles, xLabel = "Wavenumber (cm-1)", options =
         y: points.map((point) => point[1]),
       };
     })
-    .filter((bundle) => bundle.x.length > 1 && bundle.y.length > 1);
+    .filter((bundle) => bundle.x.length > 1 && bundle.y.length > 1 && bundle.y.some(Number.isFinite));
   if (!preparedBundles.length) {
     ctx.fillStyle = uiColors.empty;
     ctx.font = "13px Menlo, Consolas, monospace";
@@ -7669,7 +7683,14 @@ async function renderMarkerImage(run, renderToken = state.viewRenderToken) {
     const scale = Math.min(availableWidth / sourceWidth, maxHeight / sourceHeight);
     const drawWidth = Math.max(220, Math.round(sourceWidth * scale));
     const drawHeight = Math.max(140, Math.round(sourceHeight * scale));
-    renderHeatmapToCanvas(canvas, processed, drawWidth, drawHeight, range.low, range.high);
+    const imageRect = renderHeatmapToCanvas(canvas, processed, drawWidth, drawHeight, range.low, range.high);
+    // Markers are normalized to the image, not its letterboxed canvas.
+    // Percentages keep the overlay aligned when CSS scales the canvas.
+    overlay.style.inset = "auto";
+    overlay.style.left = `${100 * imageRect.x / drawWidth}%`;
+    overlay.style.top = `${100 * imageRect.y / drawHeight}%`;
+    overlay.style.width = `${100 * imageRect.width / drawWidth}%`;
+    overlay.style.height = `${100 * imageRect.height / drawHeight}%`;
   } catch {
     state.currentMarkerPreview = null;
     state.currentMarkerImageRecord = null;
@@ -7679,7 +7700,9 @@ async function renderMarkerImage(run, renderToken = state.viewRenderToken) {
   }
 
   const selectedCount = getActiveSpectrumRecords(run).filter((item) => item.position).length;
-  els.markerSummary.textContent = `${imageRecord.display_name} • ${selectedCount} selected`;
+  const unmappedCount = curveRecords(run).filter((item) => !item.position).length;
+  els.markerSummary.textContent = `${imageRecord.display_name} • ${selectedCount} selected${unmappedCount ? ` • ${unmappedCount} without mapped position` : ""}`;
+  els.markerSummary.title = "Missing, invalid or outside-scan coordinates have no marker; their spectra remain available.";
 }
 
 async function renderSpectraPlot(run, renderToken = state.viewRenderToken, payloadMap = null) {
@@ -7854,7 +7877,16 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   const powerSpectra = curveRecords(run).filter((item) => isPowerSpectrumRecord(item));
   if (regularSpectra.length) {
     appendSpectrumSectionTitle(els.spectrumList, activeCurveKind === "time_resolved" ? "Time-resolved curves" : activeCurveKind === "time_series" ? "Time traces (s)" : "Spectra");
-    for (const item of regularSpectra) appendSpectrumRow(els.spectrumList, item);
+    const groups = new Map();
+    for (const item of regularSpectra) {
+      const key = item.plan_label || "Individual files";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+    for (const [label, items] of groups) {
+      if (groups.size > 1 || items[0].plan_path) appendSpectrumSectionTitle(els.spectrumList, label);
+      for (const item of items) appendSpectrumRow(els.spectrumList, item);
+    }
   }
   if (powerSpectra.length) {
     appendSpectrumSectionTitle(els.spectrumList, "Power Spectra");
@@ -8441,6 +8473,19 @@ async function renderHyperExtraPlots() {
 
 async function renderHyperPanel(run, renderToken = state.viewRenderToken) {
   if (renderToken !== state.viewRenderToken) return;
+  const kind = document.getElementById("hyper-measurement-kind");
+  const runKey = `${state.summary?.dataset_dir}:${run?.id}`;
+  if (kind.dataset.runKey !== runKey) {
+    kind.dataset.runKey = runKey;
+    kind.value = run?.delay_plans?.length ? "delay" : "spectral";
+  }
+  kind.options[1].disabled = !run?.delay_plans?.length;
+  document.getElementById("spectral-hyper-layout").hidden = kind.value === "delay";
+  document.getElementById("delay-plan-panel").hidden = kind.value !== "delay";
+  if (kind.value === "delay") {
+    await renderDelayPlanPanel(run, renderToken);
+    return;
+  }
   const requestToken = state.hyperPanelRequestToken + 1;
   state.hyperPanelRequestToken = requestToken;
   els.hyperList.innerHTML = "";
@@ -8675,6 +8720,7 @@ async function renderAll() {
 }
 
 function bindEvents() {
+  document.getElementById("hyper-measurement-kind").addEventListener("change", () => renderAll());
   const flushOnExit = () => {
     void flushPersistentStateSave(true);
   };
@@ -9691,6 +9737,10 @@ function bindEvents() {
     hyperResizeTimer = setTimeout(async () => {
       const run = getSelectedRun();
       if (run && state.selectedTab === "hyper") {
+        if (document.getElementById("hyper-measurement-kind").value === "delay" && delayPlanView.redraw) {
+          delayPlanView.redraw();
+          return;
+        }
         await renderHyperPanel(run);
         return;
       }

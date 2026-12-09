@@ -533,9 +533,10 @@
         <section id="tab-hyper" class="tab-panel">
           <div class="section-head">
             <h3>Hyperspectral</h3>
+            <label>Measurement <select id="hyper-measurement-kind"><option value="spectral">Wavenumber</option><option value="delay">Delay / TR Plan</option></select></label>
           </div>
-
-          <div class="hyper-layout">
+          <div id="delay-plan-panel" hidden></div>
+          <div class="hyper-layout" id="spectral-hyper-layout">
             <aside class="control-panel panel">
               <div id="hyper-list" class="spectrum-list empty">No run selected.</div>
               <div class="control-group inline">
@@ -765,6 +766,7 @@
       <div id="gallery-lightbox-image" class="preview-stage"><div class="preview-media"></div></div>
       <footer class="gallery-lightbox-footer"><button id="gallery-lightbox-prev" class="action-button">← Previous</button><span id="gallery-lightbox-position" class="muted"></span><button id="gallery-lightbox-next" class="action-button">Next →</button><button id="gallery-lightbox-overview" class="action-button">Open Overview ↗</button></footer>
     </dialog>
-    <script src="/app.js?v=209"></script>
+    <script src="/delay_plan.js?v=211"></script>
+    <script src="/app.js?v=211"></script>
   </body>
 </html>

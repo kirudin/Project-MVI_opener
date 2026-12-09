@@ -19,6 +19,7 @@ from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import delay_plans
 
 
 BASE_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
@@ -63,7 +64,7 @@ def pick_initial_data_dir() -> Path:
 
 
 DATA_DIR = pick_initial_data_dir()
-SUMMARY_CACHE_KEY: tuple[str, int] | None = None
+SUMMARY_CACHE_KEY: tuple[str, int, tuple[tuple[str, int], ...]] | None = None
 SUMMARY_CACHE_VALUE: dict | None = None
 DATA_DIR_LOCK = threading.RLock()
 
@@ -337,7 +338,10 @@ def load_run_metadata(run_id: str) -> dict:
 def transform_position(scan: dict, x_value: float, y_value: float) -> dict | None:
     x_range = scan.get("x_range", 0.0)
     y_range = scan.get("y_range", 0.0)
-    if not x_range or not y_range:
+    if not all(math.isfinite(value) for value in (x_range, y_range, x_value, y_value,
+               scan.get("x_center", 0.0), scan.get("y_center", 0.0), scan.get("angle_deg", 0.0))):
+        return None
+    if x_range <= 0 or y_range <= 0:
         return None
 
     dx = x_value - scan.get("x_center", 0.0)
@@ -350,8 +354,8 @@ def transform_position(scan: dict, x_value: float, y_value: float) -> dict | Non
     return {
         "x": x_value,
         "y": y_value,
-        "norm_x": max(0.0, min(1.0, norm_x)),
-        "norm_y": max(0.0, min(1.0, norm_y)),
+        "norm_x": norm_x,
+        "norm_y": norm_y,
         "in_bounds": 0.0 <= norm_x <= 1.0 and 0.0 <= norm_y <= 1.0,
     }
 
@@ -1088,12 +1092,17 @@ def diagnose_delay_sampling(headers: list[str], rows: list[list[float]], metadat
                 break
             tail += 1
     conversion_error = None
+    conversion_sign = None
     conversion_mismatch_rows = []
     zero = parse_float(metadata.get("Time zero (um)"), float("nan"))
     scale = parse_float(metadata.get("um per ps"), float("nan"))
     if "Position (um)" in headers and math.isfinite(zero) and math.isfinite(scale) and scale > 0:
         pos = headers.index("Position (um)")
-        errors = [abs(row[0] - (row[pos] - zero) / scale) for row in rows]
+        # Older TXT headers omit delaySign. Diagnose both conventions without
+        # changing the authoritative recorded Delay column.
+        candidates = {sign: [abs(row[0] - sign * (row[pos] - zero) / scale) for row in rows] for sign in (1, -1)}
+        conversion_sign = min(candidates, key=lambda sign: max(candidates[sign], default=0))
+        errors = candidates[conversion_sign]
         conversion_error = max(errors, default=0)
         conversion_mismatch_rows = [i for i, error in enumerate(errors, 1) if error > 1e-6]
     declared_count = parse_int(metadata.get("Actual data points"), -1)
@@ -1107,6 +1116,7 @@ def diagnose_delay_sampling(headers: list[str], rows: list[list[float]], metadat
         "step_median_ps": median, "step_max_ps": max(nonzero) if nonzero else None,
         "uniform_nonzero_spacing": bool(nonzero) and all(abs(step - median) <= max(1e-8, median * 1e-6) for step in nonzero),
         "conversion_max_error_ps": conversion_error,
+        "conversion_sign_inferred": conversion_sign,
         "conversion_mismatch_data_rows": conversion_mismatch_rows,
         "declared_point_count": declared_count if declared_count >= 0 else None,
         "point_count_matches": declared_count == len(x) if declared_count >= 0 else None,
@@ -1227,7 +1237,8 @@ def build_run_summary() -> dict:
     global SUMMARY_CACHE_KEY
     global SUMMARY_CACHE_VALUE
 
-    cache_key = (str(DATA_DIR), int(DATA_DIR.stat().st_mtime_ns) if DATA_DIR.exists() else -1)
+    plan_stamp = tuple((str(p), p.stat().st_mtime_ns) for p in delay_plans.manifests(DATA_DIR))
+    cache_key = (str(DATA_DIR), int(DATA_DIR.stat().st_mtime_ns) if DATA_DIR.exists() else -1, plan_stamp)
     if SUMMARY_CACHE_KEY == cache_key and SUMMARY_CACHE_VALUE is not None:
         return SUMMARY_CACHE_VALUE
 
@@ -1241,12 +1252,17 @@ def build_run_summary() -> dict:
         SUMMARY_CACHE_KEY = cache_key
         SUMMARY_CACHE_VALUE = result
         return result
+    plans, plan_issues = delay_plans.discover(DATA_DIR)
+    plan_points = {point["path"]: (plan, point) for plan in plans for point in plan["points"] if point["path"]}
     runs: dict[str, dict] = {}
-    for path in sorted(DATA_DIR.iterdir()):
+    paths = set(DATA_DIR.iterdir()) | {DATA_DIR / relative for relative in plan_points}
+    for path in sorted(paths):
         if not path.is_file():
             continue
 
         name = path.name
+        relative = path.relative_to(DATA_DIR).as_posix()
+        plan, plan_point = plan_points.get(relative, (None, None))
         if name.startswith("."):
             continue
         if name.endswith(".cache.bmp") or name.endswith(".datasw"):
@@ -1262,9 +1278,11 @@ def build_run_summary() -> dict:
         curve_meta, curve_headers = read_curve_header(path) if is_text_channel else ({}, [])
         axis_info = curve_axis(curve_headers)
         run_id = get_run_id(name)
-        linked_run = Path(curve_meta.get("VistaScanFile", "")).stem
+        linked_run = Path(delay_plans.basename(curve_meta.get("VistaScanFile", ""))).stem
         if axis_info["measurement_kind"] == "time_resolved" and linked_run:
             run_id = linked_run
+        if plan:
+            run_id = plan["source_run"]
         run_meta = load_run_metadata(run_id)
         run = runs.setdefault(
             run_id,
@@ -1287,7 +1305,7 @@ def build_run_summary() -> dict:
             "display_name": label,
             "direction": direction_of(name),
             "size_bytes": path.stat().st_size,
-            "path": name,
+            "path": relative,
             "pixel_width": run["scan"].get("x_pixel", 0),
             "pixel_height": run["scan"].get("y_pixel", 0),
             "size_x": run["scan"].get("x_range", 0),
@@ -1333,15 +1351,28 @@ def build_run_summary() -> dict:
                     sx = unit_scale.get(normalize_unit_text(scan.get("x_unit")))
                     sy = unit_scale.get(normalize_unit_text(scan.get("y_unit")))
                     if sx is not None and sy is not None:
-                        position = transform_position(scan, parse_float(raw_x) * sx, parse_float(raw_y) * sy)
+                        position = transform_position(scan, parse_float(raw_x, math.nan) * sx, parse_float(raw_y, math.nan) * sy)
                     if position is not None and not position.get("in_bounds", False):
                         position = None
+                calibrated = {"x_um": parse_float(curve_meta.get("MVI Scanner X (um)"), math.nan),
+                              "y_um": parse_float(curve_meta.get("MVI Scanner Y (um)"), math.nan)}
+                scan = run_meta.get("scan", {})
+                units = {"m": 1e-6, "um": 1.0, "nm": 1e3}
+                sx, sy = units.get(normalize_unit_text(scan.get("x_unit"))), units.get(normalize_unit_text(scan.get("y_unit")))
+                if sx and sy and all(math.isfinite(v) for v in calibrated.values()):
+                    position = transform_position(scan, calibrated["x_um"] * sx, calibrated["y_um"] * sy)
+                if plan_point:
+                    # Plan readback is explicitly calibrated in um; targets are
+                    # retained separately and never presented as a readback.
+                    position = plan_point["position"]
             elif spec_meta:
                 position = transform_position(
                     run_meta.get("scan", {}),
-                    parse_float(spec_meta.get("PositionX")),
-                    parse_float(spec_meta.get("PositionY")),
+                    parse_float(spec_meta.get("PositionX"), math.nan),
+                    parse_float(spec_meta.get("PositionY"), math.nan),
                 )
+            if position is not None and not position["in_bounds"]:
+                position = None
             run["spectra"].append(
                 {
                     **record,
@@ -1351,8 +1382,22 @@ def build_run_summary() -> dict:
                     "grid_x": parse_int(spec_meta.get("GridX"), -1) if spec_meta else -1,
                     "grid_y": parse_int(spec_meta.get("GridY"), -1) if spec_meta else -1,
                     "has_position": position is not None,
+                    **({"plan_path": plan["path"], "plan_label": plan["label"],
+                        "plan_index": plan_point["index"], "plan_status": plan_point["status"],
+                        "sampling_shortfall": plan_point["sampling_shortfall"],
+                        "display_name": f"Point {plan_point['index']} · {plan['label']}"} if plan else {}),
                 }
             )
+
+    for plan in plans:
+        meta = load_run_metadata(plan["source_run"])
+        run = runs.setdefault(plan["source_run"], {"id": plan["source_run"], "favorite": meta.get("favorite", False),
+            "note": meta.get("note", ""), "recorded_at": meta.get("recorded_at", ""),
+            "scan": meta.get("scan") or delay_plans.scan_geometry(plan["geometry"]),
+            "images": [], "spectra": [], "hyperspectral": [], "channels": set()})
+        run.setdefault("delay_plans", []).append({k: v for k, v in plan.items() if k != "points"})
+        if not run["scan"].get("x_range") or not run["scan"].get("y_range"):
+            run["scan"] = {**run["scan"], **delay_plans.scan_geometry(plan["geometry"])}
 
     ordered_runs = []
     for run_id in sorted(runs):
@@ -1373,7 +1418,8 @@ def build_run_summary() -> dict:
                 "channel_count": len(run["channels"]),
                 "image_count": len(run["images"]),
                 "spectrum_count": len(run["spectra"]),
-                "hyperspectral_count": len(run["hyperspectral"]),
+                "hyperspectral_count": len(run["hyperspectral"]) + sum(g["kind"] == "grid" for p in run.get("delay_plans", []) for g in p["groups"]),
+                **({"delay_plans": run["delay_plans"]} if "delay_plans" in run else {}),
             }
         )
 
@@ -1381,6 +1427,7 @@ def build_run_summary() -> dict:
         "dataset_dir": str(DATA_DIR),
         "run_count": len(ordered_runs),
         "runs": ordered_runs,
+        **({"plan_issues": plan_issues} if plan_issues else {}),
     }
     SUMMARY_CACHE_KEY = cache_key
     SUMMARY_CACHE_VALUE = result
@@ -1412,6 +1459,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             return
         if path == "/app.js":
             self.serve_static(STATIC_DIR / "app.js")
+            return
+        if path == "/delay_plan.js":
+            self.serve_static(STATIC_DIR / "delay_plan.js")
             return
         if path == "/styles.css":
             self.serve_static(STATIC_DIR / "styles.css")
@@ -1446,6 +1496,13 @@ class ViewerHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/text-data":
             self.serve_text_data(params.get("path", [None])[0])
+            return
+        if path == "/api/delay-plan":
+            try:
+                source = resolve_dataset_path(params.get("path", [None])[0])
+                self.serve_json(delay_plans.plan_payload(source, DATA_DIR, parse_text_table))
+            except Exception as exc:
+                self.send_error(HTTPStatus.BAD_REQUEST, str(exc))
             return
         if path == "/api/hyper-preview":
             self.serve_hyper_preview(params.get("path", [None])[0], params.get("index", ["0"])[0])

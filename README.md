@@ -4,6 +4,32 @@
 
 Current release: `v0.8.0`
 
+## Delay / TR Plans (development branch)
+
+Open the extracted acquisition folder with **Browse Folder**. Delaylim v2
+`plan.json` files immediately below that folder connect saved curves to the
+source image, even after moving the data from Windows. A Plan folder can also
+be opened by itself; without the source image it shows the recorded scan frame.
+
+- **Spectra:** Plan-grouped delay curves, calibrated readback markers and
+  incomplete / sampling-shortfall labels.
+- **Hyperspectral → Measurement → Delay / TR Plan:** select a Plan, shape and
+  signal. Grid shapes show a delay slice; Line shapes show distance × delay.
+  Click map markers or cells to select curves, scrub delay with the slider,
+  click the curve plot to select time, and scroll the plot to zoom.
+- Common time samples use duplicate-valid means then linear interpolation on
+  the shared range, optionally followed by SavGol. Invalid gaps and unmeasured
+  grid cells stay empty. Incomplete curves are excluded until explicitly enabled.
+  Color limits stay fixed across delay. Phase channels are not unwrapped.
+- **Curves CSV:** `time_ps` index column and one column per selected point.
+  **Slice CSV:** Y-row/X-column grid matrix with delay, coordinates, source and
+  processing metadata in `#` comment lines. PNG uses the displayed processing.
+
+Local validation: 14 real Point/Line Plans (29 saved curves), plus a synthetic
+rotated, serpentine Grid with missing and incomplete measurements. Real Grid
+acquisition and Windows execution remain unverified. No measurement data is
+included in Git or portable packages. See `docs/CODEX_HANDOVER.md` for checks.
+
 ## Release Update Rule
 
 When the version changes, update these files together in the same work session:
@@ -223,6 +249,11 @@ is retained and its VistaScanFile links curves to image runs even when the metad
 file is absent (curve-only runs open in Spectra). Valid scanner coordinates are converted from metres to scan units
 before placing measurement markers; out-of-bounds locations are not clamped onto
 an image edge.
+
+Spectrum marker positions subtract the recorded scan center, rotate by negative
+scan Angle, and invert Y for screen coordinates. The image itself stays unchanged.
+Markers and PNG exports account for image padding inside the canvas. Curves with
+missing, invalid or outside-scan coordinates remain selectable without a map marker.
 
 `Sampling checks` shows per-file spacing, repeated-delay rows, direction changes,
 invalid signals, calibration consistency and declared row-count checks. Malformed
