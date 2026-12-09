@@ -30,4 +30,12 @@ const slice=c.delaySliceCsv(plan,group,r,'R',2,{}).trim().split('\n').filter(s=>
 assert.deepEqual(slice,[['y_grid / x_grid','0','1','2'],['0','3','4',''],['1','','','6']]);
 const selected=c.delayCsv(plan,r,'R',{},new Set([4]));assert.ok(selected.includes('time_ps,"Point 4"'));
 assert.equal(points[0].data.rows.length,5); // processing has not rewritten raw repeats
+const repeatedPoints=points.map(p=>({...p,index:p.index+6,point_index:p.index,repeat_index:2,
+  shape:1,label:`Point ${p.index} · Repeat 2`,data:p.data?{...p.data,series:p.data.series.map(s=>({...s,values:s.values.map(v=>v+100)}))}:null}));
+const repeatedPlan={...plan,groups:[group,{...group,index:1}],points:[...points,...repeatedPoints]};
+const repeatTwo=c.prepareDelayPlan(repeatedPlan,'R',1,{step:.5});
+assert.equal(repeatTwo.bundles[0].label,'Point 1 · Repeat 2');
+assert.equal(repeatTwo.bundles[0].y[0],101);
+assert.deepEqual(Array.from(c.delayGridValues({...group,index:1},repeatTwo.points,repeatTwo.bundles,2).values),[103,104,NaN,NaN,NaN,106]);
+assert.ok(c.delayCsv(repeatedPlan,repeatTwo,'R',{}).includes('Point 1 · Repeat 2'));
 console.log('PASS: serpentine grid, missing/incomplete/invalid cells, shared processing, segmented SavGol, curve and matrix CSV');

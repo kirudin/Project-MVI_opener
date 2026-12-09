@@ -72,8 +72,9 @@ def read_plan(path, root):
     if not path.is_relative_to(root) or not (path.name == "plan.json" or path.match("*_plan-*.json")):
         raise ValueError("Plan must be inside the opened dataset")
     doc = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(doc, dict) or doc.get("schema_version") not in (None, 1, 2):
-        raise ValueError("Unsupported Plan schema (expected legacy or 2)")
+    if not isinstance(doc, dict) or doc.get("schema_version") not in (None, 1, 2, 3):
+        raise ValueError("Unsupported Plan schema (expected legacy, 2 or 3)")
+    repeated = doc.get("schema_version") == 3
     legacy = doc.get("schema_version") in (None, 1)
     if legacy and (not doc.get("scan_file") or not all(field in doc for field in ("geometry", "shapes", "positions", "measurements"))):
         raise ValueError("Missing legacy Plan acquisition fields")
@@ -88,6 +89,12 @@ def read_plan(path, root):
     positions = doc.get("positions") or []
     if not isinstance(positions, list) or len(positions) > 5000:
         raise ValueError("Invalid Plan positions")
+    repeat = doc.get("repeat", {}) if repeated else {"mode": "plan", "count": 1}
+    if not isinstance(repeat, dict) or type(repeat.get("count")) is not int or repeat["count"] < 1 or repeat.get("mode") not in ("plan", "point"):
+        raise ValueError("Invalid Plan repeat settings")
+    repeat_count = repeat["count"]
+    if len(positions) * repeat_count > 5000:
+        raise ValueError("Excessive repeated Plan size")
     try:
         layout, groups = shape_layout(doc.get("shapes") or [], geometry)
         if len(layout) != len(positions):
@@ -99,16 +106,38 @@ def read_plan(path, root):
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         issues.append(str(exc))
         layout, groups = [{} for _ in positions], []
-    measurements = {}
+    base_groups = groups
+    groups = [{**group, "index": r * len(base_groups) + group["index"],
+               "shape_index": group["index"], "repeat_index": r + 1,
+               "start": r * len(positions) + group["start"]}
+              for r in range(repeat_count) for group in base_groups]
+    measurements, sequences = {}, set()
     for entry in doc.get("measurements") or []:
         index = entry.get("index")
-        if type(index) is not int or not 1 <= index <= len(positions) or index in measurements:
+        point_index = entry.get("point_index") if repeated else index
+        repeat_index = entry.get("repeat_index") if repeated else 1
+        if type(index) is not int or not 1 <= index <= len(positions) * repeat_count or index in sequences:
             issues.append("Invalid or duplicate measurement index")
             continue
-        measurements[index] = entry
+        if type(point_index) is not int or not 1 <= point_index <= len(positions) or type(repeat_index) is not int or not 1 <= repeat_index <= repeat_count:
+            issues.append(f"Measurement {index}: invalid point/repeat index")
+            continue
+        key = (point_index, repeat_index)
+        if key in measurements:
+            issues.append(f"Measurement {index}: duplicate point/repeat pair")
+            continue
+        sequences.add(index)
+        measurements[key] = entry
     points, used_paths = [], set()
-    for i, (target, cell) in enumerate(zip(positions, layout), 1):
-        entry = measurements.get(i, {})
+    # Stable IDs are repeat-major, independent of the acquisition sequence.
+    # Recorded point/repeat fields bind data; names and sequence order do not.
+    scheduled = [(r, p, target, cell) for r in range(1, repeat_count + 1)
+                 for p, (target, cell) in enumerate(zip(positions, layout), 1)]
+    for i, (repeat_index, point_index, target, base_cell) in enumerate(scheduled, 1):
+        cell = dict(base_cell)
+        if "shape" in cell:
+            cell["shape"] += (repeat_index - 1) * len(base_groups)
+        entry = measurements.get((point_index, repeat_index), {})
         relative, error = None, entry.get("error") or ""
         filename = entry.get("spectrum_file")
         saved = entry.get("saved") if isinstance(entry.get("saved"), dict) else {}
@@ -133,7 +162,10 @@ def read_plan(path, root):
             issues.append(f"Point {i}: {error}")
         readback = entry.get("position")
         marker = image_position(readback, geometry) if readback else None
-        points.append({**cell, "index": i, "target": target, "readback": readback,
+        label = f"Point {point_index}" + (f" · Repeat {repeat_index}" if repeat_count > 1 else "")
+        points.append({**cell, "index": i, "point_index": point_index, "repeat_index": repeat_index,
+                       "sequence_index": entry.get("index"), "label": label,
+                       "target": target, "readback": readback,
                        "position": marker if marker and marker["in_bounds"] else None,
                        "target_position": image_position(target, geometry), "path": relative,
                        "incomplete": bool(entry.get("incomplete") or entry.get("stopped")),
@@ -146,6 +178,7 @@ def read_plan(path, root):
     source_name = basename(doc.get("scan_file") or source.get("recent_filename") or source.get("base"))
     return {"path": path.relative_to(root).as_posix(), "label": path.parent.name if path.name == "plan.json" else path.stem,
             "source_run": Path(source_name).stem or path.parent.name,
+            "repeat": repeat,
             "geometry": geometry, "groups": groups, "points": points, "channels": doc.get("channels") or [],
             "phase": (doc.get("status") or {}).get("phase", "unknown"), "issues": issues,
             "total": len(points), "saved_count": sum(p["path"] is not None for p in points),

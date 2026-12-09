@@ -37,6 +37,11 @@ def main():
             (root / name).write_bytes((manifest.parent / name).read_bytes())
             entry['saved'] = {'filename': name, 'path': f'C:\\old\\{name}', 'row_count': 5}
         (root / 'synthetic_plan-legacy.json').write_text(json.dumps(legacy))
+        current = json.loads(manifest.read_text())
+        current.update(schema_version=3, repeat={'mode': 'point', 'count': 1})
+        for entry in current['measurements']:
+            entry.update(point_index=entry['index'], repeat_index=1)
+        manifest.write_text(json.dumps(current))
         changed = manifest.parent / 'synthetic_delaylim_spectrum0001.txt'
         changed.write_text(changed.read_text().replace('0\t1000\t1\t1', '0\t1000\t999\t1'))
         (root / 'synthetic.txt').write_text('XScanRange: 8\nYScanRange: 4\n'

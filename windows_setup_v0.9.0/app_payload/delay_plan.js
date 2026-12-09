@@ -12,7 +12,7 @@ function prepareDelayPlan(plan, channel, group, options = {}) {
     const x = point.data.rows.map(row => row[0]);
     const y = series.values.map((value, i) => series.valid[i] && Number.isFinite(value) ? value : NaN);
     if (new Set(x.filter(Number.isFinite)).size < 2 || !y.some(Number.isFinite)) { skipped.push(point.index); continue; }
-    source.push({label: `Point ${point.index}`, point, x, y});
+    source.push({label: point.label || `Point ${point.index}`, point, x, y});
   }
   if (!source.length) return {points, bundles: [], x: [], skipped, step: null};
   const axes=plan.points.filter(p=>p.data&&!p.error&&(!p.incomplete||options.includeIncomplete)).map(p=>({x:p.data.rows.map(r=>r[0])}));
@@ -48,7 +48,7 @@ function delayCsv(plan, processed, channel, options, selected = null) {
     `# step_ps,${processed.step ?? ""}`, `# savgol,${options.smooth ? `window=${options.window % 2 ? options.window : options.window+1};poly=${options.poly};short valid segments unchanged` : "off"}`,
     `# include_incomplete,${Boolean(options.includeIncomplete)}`, '# missing_values,empty cell',
     `# scan_geometry_um,${quote(JSON.stringify(plan.geometry))}`];
-  for (const b of bundles) lines.push(`# point,${b.point.index},${quote(b.point.path)},${quote(JSON.stringify({target:b.point.target,readback:b.point.readback,shape:b.point.shape,row:b.point.row,col:b.point.col,status:b.point.status,sampling_shortfall:b.point.sampling_shortfall}))}`);
+  for (const b of bundles) lines.push(`# point,${b.point.index},${quote(b.point.path)},${quote(JSON.stringify({point_index:b.point.point_index,repeat_index:b.point.repeat_index,sequence_index:b.point.sequence_index,target:b.point.target,readback:b.point.readback,shape:b.point.shape,row:b.point.row,col:b.point.col,status:b.point.status,sampling_shortfall:b.point.sampling_shortfall}))}`);
   lines.push(['time_ps', ...bundles.map(b => quote(b.label))].join(','));
   processed.x.forEach((x, i) => lines.push([x, ...bundles.map(b => Number.isFinite(b.y[i]) ? b.y[i] : '')].join(',')));
   return lines.join('\n') + '\n';
@@ -123,7 +123,7 @@ async function renderDelayPlanPanel(run, renderToken) {
       ctx.fillStyle='#26384a';ctx.fillRect(rect.x,rect.y,rect.width,rect.height);
     }
     const ctx=canvas.getContext('2d'); hitMap=[];
-    for (const point of plan.points) {
+    for (const point of processed.points) {
       const p=point.position || point.target_position;
       if (!p?.in_bounds) continue;
       const x=rect.x+p.norm_x*rect.width, y=rect.y+p.norm_y*rect.height;
@@ -197,7 +197,7 @@ async function renderDelayPlanPanel(run, renderToken) {
     for(const p of processed.points){
       const label=document.createElement('label');label.className='spectrum-inline-row';
       const check=document.createElement('input');check.type='checkbox';check.checked=delayPlanView.selected.has(p.index);check.disabled=!p.path;check.onchange=()=>toggle(p.index);
-      const text=document.createElement('span');text.textContent=`${p.index} · ${p.status}${p.sampling_shortfall?' · fewer samples':''}${p.actual_points!=null?` (${p.actual_points}/${p.requested_points ?? '?'})`:''}`;
+      const text=document.createElement('span');text.textContent=`${p.label || p.index} · ${p.status}${p.sampling_shortfall?' · fewer samples':''}${p.actual_points!=null?` (${p.actual_points}/${p.requested_points ?? '?'})`:''}`;
       label.title=[p.path,p.warning,p.error].filter(Boolean).join('\n');label.append(check,text);el('points').append(label);
     }
     drawMap();drawSlice();
@@ -246,7 +246,7 @@ async function renderDelayPlanPanel(run, renderToken) {
       el('status').textContent=`${plan.phase} · ${plan.saved_count}/${plan.total} saved · ${plan.shortfall_count} sampling warnings`;
       el('plan').title=plan.label;
       el('group').replaceChildren(new Option('All points', '-1'));
-      for(const g of plan.groups)el('group').add(new Option(`${g.kind} ${g.index+1} · ${g.kind==='grid'?`${g.nx} × ${g.ny}`:g.count+' points'}`,g.index));
+      for(const g of plan.groups)el('group').add(new Option(`${g.kind} ${(g.shape_index ?? g.index)+1}${plan.repeat?.count>1?` · Repeat ${g.repeat_index}`:''} · ${g.kind==='grid'?`${g.nx} × ${g.ny}`:g.count+' points'}`,g.index));
       const preferred=plan.groups.find(g=>g.kind==='grid')||plan.groups.find(g=>g.kind==='line');
       if(preferred)el('group').value=String(preferred.index);
       el('channel').replaceChildren();

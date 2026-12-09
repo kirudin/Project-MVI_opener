@@ -2696,6 +2696,18 @@ async function loadSummary(preferredRunId = null, options = {}) {
     <span class="dataset-count">${state.summary.run_count} runs detected</span>
     <span class="dataset-dir">${state.summary.dataset_dir}</span>
   `;
+  if (state.summary.plan_issues?.length) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = `${state.summary.plan_issues.length} Plans could not be loaded`;
+    details.append(summary);
+    for (const issue of state.summary.plan_issues) {
+      const message = document.createElement("p");
+      message.textContent = issue;
+      details.append(message);
+    }
+    els.datasetMeta.append(details);
+  }
   els.datasetPath.value = state.summary.dataset_dir;
   renderRecentDatasets();
   renderFolderManager();
@@ -4712,7 +4724,7 @@ function createMarkerLayer(run) {
     }
     marker.style.left = `${item.position.norm_x * 100}%`;
     marker.style.top = `${item.position.norm_y * 100}%`;
-    marker.title = item.plan_path ? `${item.plan_label} · Point ${item.plan_index}` : `${item.name}\nGrid (${item.grid_x}, ${item.grid_y})`;
+    marker.title = item.plan_path ? `${item.plan_label} · ${item.plan_point_label || `Point ${item.plan_index}`}` : `${item.name}\nGrid (${item.grid_x}, ${item.grid_y})`;
     marker.addEventListener("click", () => {
       if (state.selectedSpectra.has(item.path)) removeSelectedSpectrum(item.path);
       else addSelectedSpectrum(item.path);
@@ -5718,7 +5730,7 @@ function appendSpectrumRow(container, item) {
     renderAll();
   });
   if (item.plan_path) {
-    row.querySelector("strong").textContent = `Point ${item.plan_index}${item.plan_status === "incomplete" ? " · incomplete" : item.sampling_shortfall ? " · fewer samples" : ""}`;
+    row.querySelector("strong").textContent = `${item.plan_point_label || `Point ${item.plan_index}`}${item.plan_status === "incomplete" ? " · incomplete" : item.sampling_shortfall ? " · fewer samples" : ""}`;
     row.title = `${item.plan_label} / ${item.name}`;
   }
   container.appendChild(row);
@@ -7861,7 +7873,7 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
         yValues = normalizeSeries(yValues);
       }
       if (!yValues.some(Number.isFinite)) continue;
-      const processed = { label: record.plan_path ? `${record.plan_label} / Point ${record.plan_index}` : record.name, x: xValues, y: yValues.slice() };
+      const processed = { label: record.plan_path ? `${record.plan_label} / ${record.plan_point_label || `Point ${record.plan_index}`}` : record.name, x: xValues, y: yValues.slice() };
       bundles.push(processed);
       state.lastPlotExportBundles.push(processed);
     } catch (error) {

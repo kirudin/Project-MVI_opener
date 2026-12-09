@@ -1,5 +1,42 @@
 # Codex Handover (Project-MVI_opener)
 
+## December 9 archive: actual schema-3 failure — 2026-12-09
+
+- User supplied `261209_WSe2_MoOCl2.zip` in the previously supplied Dropbox data
+  directory. ZIP SHA-256: `5893f026de45c138b6d5d36acdb71deea4a7c337e229db0e9ca1f2972fed6ec3`.
+  Source ZIP preserved; extraction/audit is Git-ignored under
+  `test_data/audit_261209_20261209/`. Browser testing used a further temporary
+  copy excluding persistent viewer state; no user favorites/logs were changed.
+- Reproduced the user's failure against a4f8edd: all four manifests declare
+  schema_version 3 and were rejected by the reader. Only 14 standalone curves
+  appeared. This is distinct from the earlier legacy-manifest/AFM ownership
+  fixes; the previously delivered 555bf09 Windows EXE does not read these Plans.
+- Reader now accepts schema 3, uses point_index/repeat_index for association,
+  preserves sequence_index, and keeps repeated curves separate with stable
+  internal IDs and repeat-specific shape groups. No filename-number guessing.
+  Both point-major and plan-major repetition are covered by synthetic tests;
+  the actual ZIP has repeat count 1 for every Plan. Unsupported schemas now
+  surface their errors in the dataset summary. Asset queries: app 216, Plan 213.
+- Actual archive: 11 runs; four Line Plans, 317 available Plan curves; 11 AFM
+  time-series curves (seconds) and 3 individual delay curves. No wavelength
+  spectra or Grid Plan are present in this archive.
+  Plan saved/total counts: sample10007 80/80 done; sample10009 1/160 stopped
+  and 160/160 done; sample10011 76/80 acquiring. Its manifest references files
+  77, 78, 79 absent from the ZIP; point 80 has not been recorded. These stay
+  missing, never substituted. A stopped/incomplete curve is retained explicitly.
+- `point097_repeat001.txt` belongs to sample10009's completed 160-point Plan.
+  All 317 curves / 53,026 first-channel values and time samples were compared
+  to TXT rows; manifest row counts and source association agree. All measured
+  markers map inside their recorded image frames.
+- Verification: 24 Python tests, five Node suites; Chrome on a private copy
+  confirmed the four Plan groups, 160-point Line display, point 97 raw plot and
+  CSV (167 rows) matching original data, four disabled missing/unmeasured points
+  in the last Plan, separate AFM seconds view and visible Plan-read errors.
+  Screenshots/CSV are local `/tmp/mvi-261209-*`; audit JSON is inside test_data.
+- Canonical and portable source copies synchronized. Frozen Windows smoke test
+  now loads a synthetic schema-3 Plan alongside a legacy Plan. Build result is
+  recorded separately after completion; no measurement data is uploaded to CI.
+
 ## Windows rebuilt package — 2026-12-09
 
 - User-authorized branch commits/push: `f99ae40` contains the association fixes,

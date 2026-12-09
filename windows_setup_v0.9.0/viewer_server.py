@@ -1393,8 +1393,11 @@ def build_run_summary() -> dict:
                     "has_position": position is not None,
                     **({"plan_path": plan["path"], "plan_label": plan["label"],
                         "plan_index": plan_point["index"], "plan_status": plan_point["status"],
+                        "plan_point_label": plan_point["label"],
+                        "plan_point_index": plan_point["point_index"],
+                        "plan_repeat_index": plan_point["repeat_index"],
                         "sampling_shortfall": plan_point["sampling_shortfall"],
-                        "display_name": f"Point {plan_point['index']} · {plan['label']}"} if plan else {}),
+                        "display_name": f"{plan_point['label']} · {plan['label']}"} if plan else {}),
                 }
             )
 

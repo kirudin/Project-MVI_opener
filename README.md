@@ -6,13 +6,17 @@ Current release: `v0.9.0`
 
 ## Delay / TR Plans
 
-Open the extracted acquisition folder with **Browse Folder**. Delaylim v2
+Open the extracted acquisition folder with **Browse Folder**. Delaylim schema 2/3
 `plan.json` files immediately below that folder and legacy `<scan>_plan-*.json`
 files beside the measurements connect saved curves to the source image, even
 after moving the data from Windows. A Plan folder can also
 be opened by itself; without the source image it shows the recorded scan frame.
-Legacy connections use `measurements[].saved.filename`; version 2 uses
+Legacy connections use `measurements[].saved.filename`; schemas 2/3 use
 `measurements[].spectrum_file`. Absolute historical save paths are not followed.
+Schema 3 uses the recorded point/repeat indices to keep repeated curves separate
+regardless of acquisition order. Repeat labels appear in curves/CSV, and each
+repeat has its own shape selection in Hyperspectral. Unreadable Plans are listed
+under the dataset summary instead of silently disappearing.
 AFM spectra use the source image's `AFMSpectrumDesc` file references when unique,
 including files named simply `afmspectrum0000.txt`. Axis headers determine
 Spectrum, Time (s), or Time-resolved (ps), independently of the file name.
@@ -45,8 +49,13 @@ Spectrum, Time (s), or Time-resolved (ps), independently of the file name.
 Local validation: 17 real Point/Line Plans (32 saved curves), including three
 legacy Plans previously misclassified as individual files, plus a synthetic
 rotated, serpentine Grid with missing and incomplete measurements. Real Grid
-acquisition and Windows execution remain unverified. No measurement data is
+acquisition remains unverified. No measurement data is
 included in Git or portable packages. See `docs/CODEX_HANDOVER.md` for checks.
+
+The December 9 reference additionally validates four schema-3 Line Plans with
+317 available curves, AFM acquisition-time traces alongside delay curves, and
+explicit missing-file handling. Windows frozen-server synthetic tests run in CI;
+real Grid acquisition and the user's interactive Windows session remain unverified.
 
 ## Release Update Rule
 

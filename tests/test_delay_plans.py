@@ -183,6 +183,55 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(data['delay_diagnostics']['conversion_mismatch_data_rows'],[])
         self.assertEqual([r[0] for r in data['rows']],[0,-1])
 
+    def test_schema_three_preserves_point_and_plan_repeats(self):
+        original=json.loads(self.path.read_text())
+        for mode in ('point','plan'):
+            with self.subTest(mode=mode):
+                doc=json.loads(json.dumps(original));doc['schema_version']=3
+                doc['repeat']={'mode':mode,'count':2};measurements=[]
+                for repeat in (1,2):
+                    for entry in original['measurements']:
+                        entry=dict(entry);point=entry['index']
+                        content=(self.path.parent/entry['spectrum_file']).read_text()
+                        name=f'point{point:03d}_repeat{repeat:03d}.txt'
+                        if repeat==2:content=content.replace('0\t1000\t1\t1','0\t1000\t101\t1')
+                        (self.path.parent/name).write_text(content)
+                        entry.update(index=(point-1)*2+repeat if mode=='point' else (repeat-1)*6+point,
+                                     point_index=point,repeat_index=repeat,spectrum_file=name)
+                        measurements.append(entry)
+                doc['measurements']=list(reversed(measurements))
+                self.path.write_text(json.dumps(doc))
+                plan=delay_plans.plan_payload(self.path,self.root,viewer.parse_text_table)
+                self.assertFalse(plan['issues'])
+                self.assertEqual(plan['total'],12);self.assertEqual(plan['saved_count'],10)
+                self.assertEqual(len(plan['groups']),2)
+                first, second=plan['points'][0],plan['points'][6]
+                self.assertEqual(first['data']['series'][0]['values'][0],1)
+                self.assertEqual(second['data']['series'][0]['values'][0],101)
+                self.assertEqual(second['label'],'Point 1 · Repeat 2')
+                self.assertEqual(second['point_index'],1);self.assertEqual(second['shape'],1)
+                self.assertEqual(second['sequence_index'],2 if mode=='point' else 7)
+                self.assertIsNone(plan['points'][11]['path'])
+
+    def test_local_schema_three_reference(self):
+        root=Path(__file__).resolve().parents[1]/'test_data/audit_261209_20261209/261209_WSe2_MoOCl2'
+        if not root.exists(): self.skipTest('Local research data not installed')
+        viewer.set_data_dir(root);summary=viewer.build_run_summary()
+        self.assertFalse(summary.get('plan_issues'))
+        self.assertEqual(summary['run_count'],11)
+        plans=[p for run in summary['runs'] for p in run.get('delay_plans',[])]
+        self.assertEqual([p['saved_count'] for p in plans],[80,1,160,76])
+        self.assertEqual(sum(r['spectrum_count'] for r in summary['runs']),331)
+        run=next(r for r in summary['runs'] if r['id']=='sample10009')
+        point=next(r for r in run['spectra'] if r['name']=='point097_repeat001.txt')
+        self.assertEqual(point['plan_point_index'],97)
+        self.assertEqual(point['plan_path'],'sample10009_plan-1796786295263672400/plan.json')
+        payload=delay_plans.plan_payload(root/point['plan_path'],root,viewer.parse_text_table)
+        raw=(root/point['path']).read_text(encoding='latin-1').splitlines()
+        first_data=next(i for i,line in enumerate(raw) if line.startswith('#Delay'))+1
+        self.assertEqual(payload['points'][96]['data']['series'][0]['values'][0],float(raw[first_data].split('\t')[2]))
+        self.assertEqual(len(payload['points'][96]['data']['rows']),167)
+
     def test_live_manifest_refresh_and_malformed_plan(self):
         viewer.set_data_dir(self.root)
         self.assertEqual(viewer.build_run_summary()['runs'][0]['delay_plans'][0]['phase'],'stopped')
