@@ -1,0 +1,42 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+  const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
+  try{
+    const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(process.env.AFM_TEST_REAL_URL || 'http://127.0.0.1:8128');
+    await page.waitForFunction(()=>state.summary?.runs.length);
+    await page.evaluate(async()=>{state.selectedRunId=state.summary.runs.find(r=>r.delay_plans?.length>1).id;setTab('spectra');await renderAll();});
+    await page.waitForFunction(()=>state.lastPlotExportBundles.length && document.getElementById('curve-grid-status').textContent.includes('full set range'));
+    assert.equal(await page.locator('#curve-grid-smooth').count(),0);
+    assert.equal(await page.locator('#curve-grid-controls').getAttribute('open'),null);
+    assert.equal(await page.locator('#savgol-window').isEnabled(),true);
+    const plans=await page.evaluate(()=>getSelectedRun().delay_plans);
+    assert.equal(await page.locator('#curve-set option').count()>=plans.length+1,true);
+    await page.locator('#curve-set').selectOption(plans[0].path);
+    await page.waitForFunction(()=>state.lastPlotExportBundles.length===3);
+    assert.equal(await page.locator('#spectrum-list input').count(),3);
+    const original=await page.evaluate(()=>state.lastPlotExportBundles[0].x);
+    await page.locator('#spectrum-list input').first().uncheck();
+    await page.waitForFunction(()=>state.lastPlotExportBundles.length===2);
+    assert.deepEqual(await page.locator('#marker-view .image-marker.active').allTextContents(),['2','3']);
+    assert.deepEqual(await page.evaluate(()=>state.lastPlotExportBundles[0].x),original);
+    await page.locator('#savgol-window').fill('0');await page.locator('#savgol-window').dispatchEvent('input');
+    await page.waitForFunction(()=>!getSpectraStatusText().includes('SG('));
+    await page.locator('#savgol-window').fill('5');await page.locator('#savgol-window').dispatchEvent('input');
+    await page.waitForFunction(()=>getSpectraStatusText().includes('SG(5,'));
+    await page.screenshot({path:'/tmp/delay-spectra-defaults.png',fullPage:true});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.locator('#curve-open-plan').click();
+    await page.waitForFunction(path=>delayPlanView.plan?.path===path && document.getElementById('dp-status')?.textContent.includes('saved'),plans[0].path);
+    assert.equal(await page.locator('#dp-plan').inputValue(),plans[0].path);
+    await page.locator('#dp-spectra').click();
+    await page.waitForFunction(()=>state.selectedTab==='spectra');
+    assert.equal(await page.locator('#curve-set').inputValue(),plans[0].path);
+    await page.setViewportSize({width:1024,height:900});await page.waitForTimeout(180);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    assert.deepEqual(errors,[]);
+    console.log('PASS: compact defaults, implicit SavGol, Plan set selection, stable full-set axis, Plan navigation, 1024 layout');
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

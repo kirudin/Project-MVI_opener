@@ -11,14 +11,21 @@ Open the extracted acquisition folder with **Browse Folder**. Delaylim v2
 source image, even after moving the data from Windows. A Plan folder can also
 be opened by itself; without the source image it shows the recorded scan frame.
 
-- **Spectra:** Plan-grouped delay curves, calibrated readback markers and
-  incomplete / sampling-shortfall labels.
+- **Spectra:** choose a measurement set (all sets, individual files or a Plan),
+  with calibrated readback markers and incomplete / sampling-shortfall labels.
+  **View Plan** opens that exact set in Hyperspectral.
 - **Hyperspectral → Measurement → Delay / TR Plan:** select a Plan, shape and
   signal. Grid shapes show a delay slice; Line shapes show distance × delay.
   Click map markers or cells to select curves, scrub delay with the slider,
   click the curve plot to select time, and scroll the plot to zoom.
-- Common time samples use duplicate-valid means then linear interpolation on
-  the shared range, optionally followed by SavGol. Invalid gaps and unmeasured
+- Common time samples default to the full set's earliest-to-latest time range.
+  Auto spacing follows the widest curve's median positive step, adjusted to fit
+  both endpoints. Duplicate-valid means precede linear interpolation; values
+  outside each curve's measured support remain empty. Unchecking a curve does
+  not change the set's grid. SavGol follows Window/Poly just like Spectrum
+  (default Window 2 rounds to 3; Poly 1; Window 0 or 1 disables smoothing).
+  Time shift, manual step and raw samples live under **Time settings**.
+  Invalid gaps and unmeasured
   grid cells stay empty. Incomplete curves are excluded until explicitly enabled.
   Color limits stay fixed across delay. Phase channels are not unwrapped.
 - **Curves CSV:** `time_ps` index column and one column per selected point.

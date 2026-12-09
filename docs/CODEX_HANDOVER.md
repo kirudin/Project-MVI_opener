@@ -1,5 +1,38 @@
 # Codex Handover (Project-MVI_opener)
 
+## Delay defaults and set navigation — 2026-12-09 (follow-up)
+
+- Previous implementation is committed and pushed as `a6fbab9` on
+  `codex/delay-plan-hyperspectral`. This follow-up is recorded on the same
+  branch for the user-requested commit/push. Main remains unmerged.
+- Removed separate Apply SavGol switches from Spectra and Delay Plan views.
+  Both use Window/Poly (default 2/1, effective window 3; 0/1 turns smoothing off).
+  Advanced time shift / sample mode / manual step / diagnostics are collapsed.
+- `alignTimeBundles` now spans the union (minimum start, maximum end), with
+  explicit NaN guards outside each measured range. Auto step uses the widest
+  curve's median positive spacing and fits both union endpoints exactly. No
+  extrapolation, zero-fill, or smoothing across invalid gaps. Manual step stays
+  literal and may end just below the maximum time. Million-value grid cap remains.
+- Spectra passes all curves in the chosen set as axis references, so checkbox
+  changes preserve the grid. Delay Plans use all eligible Plan curves as axis
+  references, including when viewing one shape. Plot/CSV share processed arrays.
+- Spectra's Measurement set selector lists all Plans (including failed/empty
+  ones), saved/total and status; individual files remain separate. View Plan and
+  Compare in Spectra preserve set identity. Plan point numbers now remain stable
+  on image markers and PNG after deselection. Curve CSV labels identify Plan +
+  point to distinguish duplicate filenames across Plans. Set preference is local
+  to the active run view; it is not a durable saved workspace setting.
+- Real archive contains 14 Plans: sample10024=3, sample10026=7, sample10027=1,
+  sample10030=1, sample10032=2; 9 done, 4 error, 1 stopped; 29 saved curves.
+- Validation: five Node suites; two Chrome workflows (existing Plan/Grid export
+  flow and new `tests/delay_defaults.browser.cjs`). Tests cover -10..20 plus
+  -50..300 ps => -50..300 union with missing tails, disjoint supports, fixed set
+  axes after deselection, default smoothing/no extra checkbox, marker numbers,
+  Plan navigation and 1440/1024 layout. Backend unchanged in this follow-up.
+- Frontend/cache tags and both portable source trees synchronized. Current
+  local preview remains port 8128 (actual data), 8129 (synthetic Grid).
+  Screenshots: `/tmp/delay-spectra-defaults.png`, `/tmp/afm-delay-browser/`.
+
 ## Delay Plans — 2026-12-09 (local development)
 
 - Branch `codex/delay-plan-hyperspectral`, created from the working tree of

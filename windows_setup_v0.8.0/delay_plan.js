@@ -15,10 +15,11 @@ function prepareDelayPlan(plan, channel, group, options = {}) {
     source.push({label: `Point ${point.index}`, point, x, y});
   }
   if (!source.length) return {points, bundles: [], x: [], skipped, step: null};
-  const aligned = alignTimeBundles(source, options.step || 0);
+  const axes=plan.points.filter(p=>p.data&&!p.error&&(!p.incomplete||options.includeIncomplete)).map(p=>({x:p.data.rows.map(r=>r[0])}));
+  const aligned = alignTimeBundles(source, options.step || 0, axes);
   const window = options.window ?? 5, poly = options.poly ?? 2;
-  if (options.smooth && (!Number.isInteger(window) || window < 3 || !Number.isInteger(poly) || poly < 0 || poly >= (window % 2 ? window : window+1))) {
-    throw new Error("SavGol requires Window ≥ 3 and 0 ≤ Poly < Window (even windows round up).");
+  if (options.smooth && (!Number.isInteger(window) || window < 2 || !Number.isInteger(poly) || poly < 0 || poly >= (window % 2 ? window : window+1))) {
+    throw new Error("SavGol requires 0 ≤ Poly < effective odd Window. Use Window 0 or 1 to turn it off.");
   }
   const bundles = aligned.bundles.map((bundle, i) => ({...bundle, point: source[i].point,
     y: options.smooth ? smoothFiniteTimeSegments(bundle.y, window, poly) : bundle.y}));
@@ -43,7 +44,7 @@ function delayCsv(plan, processed, channel, options, selected = null) {
   const quote = s => `"${String(s ?? "").replace(/"/g, '""').replace(/[\r\n]+/g, " ")}"`;
   const bundles = processed.bundles.filter(b => !selected || selected.has(b.point.index));
   const lines = [`# plan,${quote(plan.path)}`, `# channel,${quote(channel)}`, '# signal_unit,unspecified',
-    '# processing,duplicate valid mean; linear interpolation on shared interval; no extrapolation; invalid gaps retained',
+    '# processing,duplicate valid mean; linear interpolation on full set time range; no extrapolation; invalid gaps retained',
     `# step_ps,${processed.step ?? ""}`, `# savgol,${options.smooth ? `window=${options.window % 2 ? options.window : options.window+1};poly=${options.poly};short valid segments unchanged` : "off"}`,
     `# include_incomplete,${Boolean(options.includeIncomplete)}`, '# missing_values,empty cell',
     `# scan_geometry_um,${quote(JSON.stringify(plan.geometry))}`];
@@ -66,7 +67,8 @@ function delaySliceCsv(plan, group, processed, channel, slice, options) {
 async function renderDelayPlanPanel(run, renderToken) {
   const panel = document.getElementById('delay-plan-panel');
   const key = `${state.summary?.dataset_dir}:${run.id}`;
-  const previous = delayPlanView.key === key ? delayPlanView.plan?.path : null;
+  const previous = delayPlanView.requestedPath || (delayPlanView.key === key ? delayPlanView.plan?.path : null);
+  delayPlanView.requestedPath=null;
   const plans = run.delay_plans || [];
   panel.innerHTML = `
     <div class="delay-plan-layout">
@@ -76,16 +78,15 @@ async function renderDelayPlanPanel(run, renderToken) {
         <label for="dp-group">Shape</label><select id="dp-group"></select>
         <label for="dp-channel">Signal</label><select id="dp-channel"></select>
         <label for="dp-image-channel">Image channel</label><select id="dp-image-channel"></select>
-        <label for="dp-step">Time step (ps) · blank = Auto</label><input id="dp-step" type="number" min="0" step="any" placeholder="Auto" />
-        <label class="toggle"><input id="dp-smooth" type="checkbox" /> SavGol</label>
-        <div class="grid-two"><label>Window<input id="dp-window" type="number" value="5" min="3" step="2" /></label><label>Poly<input id="dp-poly" type="number" value="2" min="0" /></label></div>
+        <div class="grid-two"><label>SavGol Window<input id="dp-window" type="number" value="2" min="0" step="1" title="0 or 1: off; even windows round up" /></label><label>Poly<input id="dp-poly" type="number" value="1" min="0" /></label></div>
+        <details><summary>Time settings</summary><label for="dp-step">Step (ps) · blank = Auto</label><input id="dp-step" type="number" min="0" step="any" placeholder="Auto" /><p class="muted">Full set range. Unmeasured intervals stay empty. Window 0 or 1 turns smoothing off.</p><p id="dp-processing" class="muted" role="status"></p></details>
         <label class="toggle"><input id="dp-incomplete" type="checkbox" /> Include incomplete curves</label>
         <div class="delay-actions"><button id="dp-all" class="action-button">Select saved</button><button id="dp-none" class="action-button">Clear</button></div>
         <div id="dp-points" class="spectrum-list compact-list"></div>
         <button id="dp-spectra" class="action-button">Compare in Spectra ↗</button>
       </aside>
       <div class="plot-stack">
-        <p id="dp-processing" class="muted" role="status"></p>
+        <p id="dp-error" role="alert" hidden></p>
         <div class="delay-images">
           <div class="panel"><strong>Measurement map</strong><p class="muted">Filled: measured readback · hollow: planned / unavailable</p><canvas id="dp-map" height="300"></canvas></div>
           <div class="panel"><strong id="dp-slice-title">Delay slice</strong><p id="dp-color-scale" class="muted"></p><canvas id="dp-slice" height="300"></canvas></div>
@@ -214,13 +215,14 @@ async function renderDelayPlanPanel(run, renderToken) {
   function process() {
     if(!plan)return;
     channel=el('channel').value;groupIndex=Number(el('group').value);plotView=null;
-    options={step:Number(el('step').value||0),smooth:el('smooth').checked,window:Number(el('window').value),poly:Number(el('poly').value),includeIncomplete:el('incomplete').checked};
-    delayPlanView.prefs.set(`${key}:${plan.path}`,Object.fromEntries(['group','channel','step','smooth','window','poly','incomplete'].map(id=>[id,['smooth','incomplete'].includes(id)?el(id).checked:el(id).value])));
+    options={step:Number(el('step').value||0),smooth:Number(el('window').value)>=2,window:Number(el('window').value),poly:Number(el('poly').value),includeIncomplete:el('incomplete').checked};
+    delayPlanView.prefs.set(`${key}:${plan.path}`,Object.fromEntries(['group','channel','step','window','poly','incomplete'].map(id=>[id,id==='incomplete'?el(id).checked:el(id).value])));
     try{
+      el('error').hidden=true;
       if(el('step').value!=='' && (!Number.isFinite(options.step)||options.step<=0))throw new Error('Step must be positive, or blank for Auto.');
       processed=prepareDelayPlan(plan,channel,groupIndex,options);
-      el('processing').textContent=`${processed.bundles.length} usable curves · Δt ${processed.step?.toPrecision(5) || '—'} ps · ${processed.x.length} shared samples · duplicate mean → linear${options.smooth?' → SavGol':''}${processed.skipped.length?` · skipped unusable points: ${processed.skipped.join(', ')}`:''}. Gray cells retain missing data. No spatial interpolation.`;
-    }catch(error){processed={points:plan.points.filter(p=>groupIndex===-1||p.shape===groupIndex),bundles:[],x:[],step:null};el('processing').textContent=error.message;}
+      el('processing').textContent=`${processed.bundles.length} usable curves · Δt ${processed.step?.toPrecision(5) || '—'} ps · ${processed.x.length} samples · full set range${options.smooth?' · SavGol':''}${processed.skipped.length?` · skipped unusable points: ${processed.skipped.join(', ')}`:''}`;
+    }catch(error){processed={points:plan.points.filter(p=>groupIndex===-1||p.shape===groupIndex),bundles:[],x:[],step:null};el('processing').textContent=error.message;el('error').hidden=false;el('error').textContent=error.message;}
     draw();
   }
 
@@ -251,13 +253,13 @@ async function renderDelayPlanPanel(run, renderToken) {
       const channels=[...new Set([...plan.channels,...plan.points.flatMap(p=>p.data?.series.map(s=>s.name)||[])])];
       for(const c of channels)el('channel').add(new Option(c,c));
       const prefs=delayPlanView.prefs.get(`${key}:${plan.path}`);
-      if(prefs)for(const [id,value] of Object.entries(prefs)){if(['smooth','incomplete'].includes(id))el(id).checked=value;else el(id).value=value;}
+      if(prefs)for(const [id,value] of Object.entries(prefs)){if(!el(id))continue;if(id==='incomplete')el(id).checked=value;else el(id).value=value;}
       el('issues').textContent=plan.issues.join('\n')||'No file or mapping errors. Sampling shortfall means the sweep completed with fewer samples; incomplete means it stopped early.';
       process();await loadImage();
     }catch(error){if(alive())el('status').textContent=error.message;}
   }
   el('plan').onchange=load;
-  for(const id of ['group','channel','step','smooth','window','poly','incomplete'])el(id).onchange=process;
+  for(const id of ['group','channel','step','window','poly','incomplete'])el(id).onchange=process;
   el('image-channel').onchange=loadImage;
   el('slider').oninput=()=>{delayPlanView.slice=Number(el('slider').value);draw();};
   el('prev').onclick=()=>{delayPlanView.slice--;draw();};el('next').onclick=()=>{delayPlanView.slice++;draw();};
@@ -286,7 +288,7 @@ async function renderDelayPlanPanel(run, renderToken) {
     if(!plan)return;
     state.selectedSpectra.clear();state.selectedSpectraOrder=[];
     for(const p of plan.points)if(p.path&&delayPlanView.selected.has(p.index))addSelectedSpectrum(p.path);
-    syncCurveKind(run,'time_resolved');setTab('spectra');
+    syncCurveKind(run,'time_resolved');activeCurveSet=plan.path;setTab('spectra');
   };
   delayPlanView.redraw=draw;
   await load();
