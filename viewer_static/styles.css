@@ -967,6 +967,7 @@ input[type="number"] {
 .marker-toolbar {
   margin-top: 12px;
   margin-bottom: 0;
+  flex-wrap: wrap;
 }
 
 .toolbar-group {
@@ -2418,3 +2419,43 @@ body:has(#gallery-lightbox[open]) { overflow: hidden; }
 #delay-sampling-report { margin-bottom: 14px; padding: 12px 16px; overflow-wrap: anywhere; font-size: .8rem; }
 #delay-sampling-report summary { cursor: pointer; color: var(--accent); }
 #delay-sampling-report > div { margin-top: 14px; }
+/* Spatial delay review shares the Hyperspectral tab without changing optical controls. */
+#spectral-hyper-layout[hidden], #delay-plan-panel[hidden] { display: none; }
+.delay-plan-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; }
+.delay-plan-layout .control-panel { display: flex; flex-direction: column; gap: 10px; }
+.delay-plan-layout select, .delay-plan-layout input[type="number"] { width: 100%; min-width: 0; }
+.delay-plan-layout .control-panel > p { overflow-wrap: anywhere; margin: 0; }
+.delay-plan-layout .plot-stack, .delay-images > .panel { min-width: 0; }
+.delay-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.delay-images > .panel { padding: 14px; }
+.delay-plan-layout canvas { display: block; max-width: 100%; }
+.delay-images p { min-height: 30px; }
+.delay-plan-layout .plot-stack > .panel { padding: 14px; }
+.delay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.delay-actions .action-button { width: auto; flex: none; padding: 7px 12px; }
+.delay-actions strong { margin-right: auto; }
+.delay-plan-layout .grid-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.delay-plan-layout select { min-height: 30px; }
+.delay-slider > label { min-width: 185px; }
+.delay-slider { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.delay-slider input[type="range"] { flex: 1; min-width: 160px; }
+#dp-points { max-height: 360px; overflow: auto; }
+#dp-issues, #dp-legend { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1150px) { .delay-plan-layout { grid-template-columns: 200px minmax(0, 1fr); } .delay-images { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 740px) { .delay-plan-layout { grid-template-columns: minmax(0, 1fr); } }
+.curve-set-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
+.curve-set-toolbar[hidden], .curve-time-settings[hidden] { display:none; }
+.curve-set-toolbar select { min-width:220px; max-width:100%; min-height:32px; }
+.curve-set-toolbar .action-button { width:auto; }
+.curve-time-settings { margin:0 0 12px; font-size:.82rem; }
+.curve-time-settings summary { cursor:pointer; color:var(--muted); }
+.curve-time-fields { display:flex; gap:14px; flex-wrap:wrap; align-items:end; margin:12px 0; }
+.curve-time-fields > * { flex:0 1 210px; }
+.curve-time-fields input, .curve-time-fields select { width:100%; }
+.spectrum-plan-group { border:1px solid var(--border); border-radius:10px; padding:0 8px; }
+.spectrum-plan-group > summary { cursor:pointer; padding:9px 0; font-size:.75rem; }
+.spectrum-plan-title { font-weight:700; }
+.spectrum-plan-count { margin-left:6px; color:var(--muted); font-size:.7rem; }
+.spectrum-plan-group .spectrum-plan-check { width:auto; padding:4px 6px; margin-left:6px; font-size:.65rem; }
+.spectrum-plan-body { display:grid; gap:6px; padding-bottom:8px; }
+.spectrum-plan-group > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

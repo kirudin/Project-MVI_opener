@@ -2106,7 +2106,7 @@ function sanitizeDownloadPart(value, fallback = "viewer") {
 function buildViewerLogPayload() {
   return {
     format: "afm-quick-viewer-log",
-    version: "0.8.0",
+    version: "0.9.0",
     exported_at: new Date().toISOString(),
     dataset_dir: state.summary?.dataset_dir || "",
     selected_dataset_dirs: state.recentDatasets.slice(),
@@ -2903,6 +2903,17 @@ function getMarkerRange() {
   return clampColorRange(els.markerLow.value, els.markerHigh.value);
 }
 
+function fittedImageRect(sourceWidth, sourceHeight, width, height) {
+  const scale = Math.min(width / sourceWidth, height / sourceHeight);
+  const imageWidth = sourceWidth * scale;
+  const imageHeight = sourceHeight * scale;
+  return { x: (width - imageWidth) / 2, y: (height - imageHeight) / 2, width: imageWidth, height: imageHeight };
+}
+
+function markerPointInImage(position, rect) {
+  return { x: rect.x + position.norm_x * rect.width, y: rect.y + position.norm_y * rect.height };
+}
+
 function renderHeatmapToCanvas(canvas, preview, width, height, lowPercent, highPercent) {
   const ctx = setCanvasSize(canvas, width, height);
   ctx.clearRect(0, 0, width, height);
@@ -2942,12 +2953,9 @@ function renderHeatmapToCanvas(canvas, preview, width, height, lowPercent, highP
 
   heatmapScratchCtx.putImageData(image, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  const scale = Math.min(width / heatmapScratchCanvas.width, height / heatmapScratchCanvas.height);
-  const drawWidth = heatmapScratchCanvas.width * scale;
-  const drawHeight = heatmapScratchCanvas.height * scale;
-  const x = (width - drawWidth) / 2;
-  const y = (height - drawHeight) / 2;
-  ctx.drawImage(heatmapScratchCanvas, x, y, drawWidth, drawHeight);
+  const rect = fittedImageRect(preview.width, preview.height, width, height);
+  ctx.drawImage(heatmapScratchCanvas, rect.x, rect.y, rect.width, rect.height);
+  return rect;
 }
 
 async function loadPalette() {
@@ -3951,21 +3959,23 @@ function getHyperRenderSize(current, fallbackWidth = 960, fallbackHeight = 280) 
 
 const curveModeMemory = new Map();
 let activeCurveKind = "spectrum";
+let activeCurveSet = "";
 let activeCurveRunKey = "";
 const curveKindSelect = document.getElementById("curve-kind");
 function curveKind(record) { return record?.measurement_kind || "spectrum"; }
-function curveRecords(run) { return (run?.spectra || []).filter((item) => curveKind(item) === activeCurveKind); }
+function curveRecords(run) { return (run?.spectra || []).filter((item) => curveKind(item) === activeCurveKind &&
+  (activeCurveKind !== "time_resolved" || !activeCurveSet || (activeCurveSet === "individual" ? !item.plan_path : item.plan_path === activeCurveSet))); }
 function curveAxisLabel() { return state.curveAxisLabel || (activeCurveKind === "time_resolved" ? "Delay (ps)" : activeCurveKind === "time_series" ? "Time (s)" : "Wavenumber (cm-1)"); }
 function curveAxisUnit() { return state.curveAxisUnit ?? (activeCurveKind === "time_resolved" ? "ps" : activeCurveKind === "time_series" ? "s" : "cm-1"); }
 function usesCommonTimeGrid() {
   return activeCurveKind === "time_resolved" && document.getElementById("curve-grid-mode").value === "aligned";
 }
 function smoothTimeGrid() {
-  return usesCommonTimeGrid() && document.getElementById("curve-grid-smooth").checked;
+  return usesCommonTimeGrid() && Number(els.savgolWindow.value) >= 2;
 }
 
 // Keep invalid time points as gaps; never extrapolate beyond a measured range.
-function alignTimeBundles(bundles, requestedStep = 0) {
+function alignTimeBundles(bundles, requestedStep = 0, axisBundles = bundles) {
   const prepared = bundles.map((bundle) => {
     const grouped = new Map();
     bundle.x.forEach((x, i) => {
@@ -3981,17 +3991,25 @@ function alignTimeBundles(bundles, requestedStep = 0) {
     const median = steps.length % 2 ? steps[mid] : (steps[mid - 1] + steps[mid]) / 2;
     return { ...bundle, x, y, median };
   });
-  const start = Math.max(...prepared.map((b) => b.x[0]));
-  const end = Math.min(...prepared.map((b) => b.x[b.x.length - 1]));
-  const step = requestedStep || Math.max(...prepared.map((b) => b.median));
+  const axes = axisBundles.map(b => {
+    const x = [...new Set(b.x.filter(Number.isFinite))].sort((a,b)=>a-b);
+    const steps = x.slice(1).map((t,i)=>t-x[i]).sort((a,b)=>a-b), mid=Math.floor(steps.length/2);
+    return {start:x[0], end:x.at(-1), median:steps.length%2?steps[mid]:(steps[mid-1]+steps[mid])/2};
+  }).filter(a=>Number.isFinite(a.median)&&a.median>0);
+  if (!axes.length) throw new Error("No usable time axis in this set.");
+  const start = Math.min(...axes.map(b=>b.start)), end = Math.max(...axes.map(b=>b.end));
+  const reference = axes.reduce((a,b)=>b.end-b.start>a.end-a.start?b:a);
+  // Auto preserves both union endpoints and uses the widest trace's typical step.
+  const step = requestedStep || (end-start)/Math.max(1,Math.ceil((end-start)/reference.median));
   if (!Number.isFinite(step) || step <= 0) throw new Error("Step must be a positive number.");
   const count = Math.floor((end - start) / step + 1e-10) + 1;
-  if (count < 2) throw new Error("No shared interval with two grid points. Reduce Step or use Original samples.");
+  if (count < 2) throw new Error("Step exceeds the time range. Reduce Step or use Auto.");
   if (count * prepared.length > 1000000) throw new Error("Grid too large. Increase Step.");
-  const grid = Array.from({ length: count }, (_, i) => start + i * step);
+  const grid = Array.from({ length: count }, (_, i) => !requestedStep && i === count-1 ? end : start + i * step);
   const result = prepared.map((bundle) => {
     let j = 0;
     const y = grid.map((t) => {
+      if (t < bundle.x[0] || t > bundle.x[bundle.x.length-1]) return NaN;
       while (j + 1 < bundle.x.length && bundle.x[j + 1] < t) j++;
       if (t === bundle.x[j]) return bundle.y[j];
       if (t === bundle.x[j + 1]) return bundle.y[j + 1];
@@ -4030,13 +4048,14 @@ function saveCurveView() {
 }
 function syncCurveKind(run, requested = null) {
   const key = `${state.summary?.dataset_dir || ""}:${run?.id || ""}`;
-  const kinds = [...new Set((run?.spectra || []).map(curveKind))];
+  const kinds = [...new Set([...(run?.spectra || []).map(curveKind), ...(run?.delay_plans?.length ? ["time_resolved"] : [])])];
   const changedRun = key !== activeCurveRunKey;
   const next = requested || (!changedRun && kinds.includes(activeCurveKind) ? activeCurveKind : kinds.includes("time_resolved") ? "time_resolved" : kinds[0] || "spectrum");
   if (changedRun || next !== activeCurveKind) {
     if (!changedRun) saveCurveView();
     activeCurveRunKey = key;
     activeCurveKind = next;
+    activeCurveSet = "";
     const saved = curveModeMemory.get(`${key}:${next}`);
     state.selectedSeriesName = saved?.series || "";
     state.spectraPlotView = saved?.view || null;
@@ -4061,7 +4080,7 @@ function syncCurveKind(run, requested = null) {
   document.getElementById("curve-grid-controls").hidden = activeCurveKind !== "time_resolved";
   document.getElementById("curve-time-controls").hidden = activeCurveKind !== "time_resolved";
   document.getElementById("curve-kind-note").textContent = activeCurveKind === "time_resolved"
-    ? "Delay in ps · common grid averages repeated times, then interpolates linearly within the shared range. Plot and CSV use the same processing. Signal units unspecified."
+    ? ""
     : activeCurveKind === "time_series" ? "Acquisition time in seconds, as recorded in the file header." : "Spectral axis from file header.";
 }
 curveKindSelect.addEventListener("change", () => {
@@ -4078,13 +4097,43 @@ document.getElementById("curve-time-zero").addEventListener("change", () => {
   renderAll();
 });
 
-["curve-grid-mode", "curve-grid-step", "curve-grid-smooth"].forEach((id) => {
+["curve-grid-mode", "curve-grid-step"].forEach((id) => {
   document.getElementById(id).addEventListener("change", () => {
-    if (id === "curve-grid-smooth" && smoothTimeGrid() && Number(els.savgolWindow.value) < 3) els.savgolWindow.value = "5";
     state.spectraPlotView = null;
     clearAxisInputs(els.xMin, els.xMax, els.yMin, els.yMax);
     renderAll();
   });
+});
+
+function renderCurveSets(run) {
+  const box=document.getElementById("curve-set-controls"), select=document.getElementById("curve-set");
+  const plans=run?.delay_plans || [];
+  box.hidden=activeCurveKind!=="time_resolved" || !plans.length;
+  select.replaceChildren(new Option(`All sets (${plans.length} Plans)`,""));
+  const individual=(run?.spectra || []).filter(r=>curveKind(r)==="time_resolved"&&!r.plan_path).length;
+  if(individual)select.add(new Option(`Individual curves · ${individual}`,"individual"));
+  plans.forEach((p,i)=>select.add(new Option(`Plan ${i+1} · ${[...new Set(p.groups.map(g=>g.kind))].join("+") || "points"} · ${p.saved_count}/${p.total} · ${p.phase}`,p.path)));
+  select.value=activeCurveSet;
+  const selected=plans.find(p=>p.path===activeCurveSet);
+  select.title=selected?.label || "Choose a measurement Plan or compare all sets";
+  document.getElementById("curve-set-info").textContent=selected
+    ? `${selected.saved_count}/${selected.total} saved${selected.shortfall_count?` · ${selected.shortfall_count} sampling warnings`:""}`
+    : `${curveRecords(run).length} curves`;
+  document.getElementById("curve-open-plan").disabled=!selected;
+}
+document.getElementById("curve-set").addEventListener("change",event=>{
+  activeCurveSet=event.target.value;
+  const run=getSelectedRun();
+  for(const r of run.spectra)removeSelectedSpectrum(r.path);
+  for(const r of curveRecords(run))addSelectedSpectrum(r.path);
+  state.spectraPlotView=null;
+  clearAxisInputs(els.xMin,els.xMax,els.yMin,els.yMax);
+  renderAll();
+});
+document.getElementById("curve-open-plan").addEventListener("click",()=>{
+  delayPlanView.requestedPath=activeCurveSet;
+  document.getElementById("hyper-measurement-kind").value="delay";
+  setTab("hyper");
 });
 
 function getActiveSpectrumRecords(run) {
@@ -4659,13 +4708,13 @@ function createMarkerLayer(run) {
     const number = selectedIndex.has(item.path) ? selectedIndex.get(item.path) : -1;
     if (number >= 0) {
       marker.classList.add("active", "numbered");
-      marker.textContent = String(number + 1);
+      marker.textContent = String(item.plan_index ?? number + 1);
       const color = selectedColors[number % selectedColors.length];
       marker.style.backgroundColor = color;
     }
     marker.style.left = `${item.position.norm_x * 100}%`;
     marker.style.top = `${item.position.norm_y * 100}%`;
-    marker.title = `${item.name}\nGrid (${item.grid_x}, ${item.grid_y})`;
+    marker.title = item.plan_path ? `${item.plan_label} · Point ${item.plan_index}` : `${item.name}\nGrid (${item.grid_x}, ${item.grid_y})`;
     marker.addEventListener("click", () => {
       if (state.selectedSpectra.has(item.path)) removeSelectedSpectrum(item.path);
       else addSelectedSpectrum(item.path);
@@ -4776,7 +4825,7 @@ async function renderImageCard(item, run, datasetDir = "", options = {}) {
         ctx.drawImage(canvas, (output.width - canvas.width) / 2, 0);
         ctx.fillStyle = "#111827";
         ctx.font = "14px sans-serif";
-        const lines = [item.name, `${item.size_x} ${item.size_unit_x} × ${item.size_y} ${item.size_unit_y} · preview ${processed.width} × ${processed.height}`, `Color range: ${formatNumber(processed.min + (processed.max - processed.min) * range.low / 100, 4)} to ${formatNumber(processed.min + (processed.max - processed.min) * range.high / 100, 4)} ${processed.unit}`, `Flatten: ${flattened ? "row mean + plane" : "off"} · AFM Quick Viewer 0.8.0`];
+        const lines = [item.name, `${item.size_x} ${item.size_unit_x} × ${item.size_y} ${item.size_unit_y} · preview ${processed.width} × ${processed.height}`, `Color range: ${formatNumber(processed.min + (processed.max - processed.min) * range.low / 100, 4)} to ${formatNumber(processed.min + (processed.max - processed.min) * range.high / 100, 4)} ${processed.unit}`, `Flatten: ${flattened ? "row mean + plane" : "off"} · AFM Quick Viewer 0.9.0`];
         lines.forEach((line, i) => ctx.fillText(line, 12, canvas.height + 24 + i * 24, output.width - 24));
         void downloadCanvasAsPng(output, `${stem}_overview.png`, png);
       });
@@ -5603,6 +5652,59 @@ function appendSpectrumSectionTitle(container, title) {
   container.appendChild(heading);
 }
 
+const spectrumPlanExpansion = new Map();
+
+function appendSpectrumPlan(container, run, plan, items) {
+  const index = run.delay_plans.findIndex(p => p.path === plan.path) + 1;
+  const key = JSON.stringify([state.summary?.dataset_dir, run.id, plan.path]);
+  const selected = items.filter(item => state.selectedSpectra.has(item.path)).length;
+  const details = document.createElement("details");
+  details.className = "spectrum-plan-group";
+  details.dataset.planPath = plan.path;
+  details.open = spectrumPlanExpansion.get(key) ?? (activeCurveSet === plan.path || selected > 0);
+  const summary = document.createElement("summary");
+  const title = document.createElement("span");
+  title.className = "spectrum-plan-title";
+  title.textContent = `Plan ${index}`;
+  title.title = plan.label;
+  const count = document.createElement("span");
+  count.className = "spectrum-plan-count";
+  count.textContent = `${selected}/${items.length} selected`;
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "action-button compact-action spectrum-plan-check";
+  const allChecked = items.length > 0 && selected === items.length;
+  toggle.textContent = allChecked ? "Uncheck All" : "Check All";
+  toggle.setAttribute("aria-label", `Plan ${index}: ${toggle.textContent}`);
+  toggle.disabled = !items.length;
+  toggle.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    spectrumPlanExpansion.set(key, details.open);
+    for (const item of items) {
+      if (allChecked) removeSelectedSpectrum(item.path);
+      else addSelectedSpectrum(item.path);
+    }
+    renderAll();
+  });
+  summary.append(title, count, toggle);
+  details.append(summary);
+  const body = document.createElement("div");
+  body.className = "spectrum-plan-body";
+  if (!items.length) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = `No saved curves · ${plan.phase}`;
+    body.append(note);
+  }
+  for (const item of items) appendSpectrumRow(body, item);
+  details.append(body);
+  details.addEventListener("toggle", () => {
+    if (details.isConnected) spectrumPlanExpansion.set(key, details.open);
+  });
+  container.append(details);
+}
+
 function appendSpectrumRow(container, item) {
   const row = document.createElement("label");
   row.className = "spectrum-inline-row";
@@ -5617,6 +5719,10 @@ function appendSpectrumRow(container, item) {
     else removeSelectedSpectrum(item.path);
     renderAll();
   });
+  if (item.plan_path) {
+    row.querySelector("strong").textContent = `Point ${item.plan_index}${item.plan_status === "incomplete" ? " · incomplete" : item.sampling_shortfall ? " · fewer samples" : ""}`;
+    row.title = `${item.plan_label} / ${item.name}`;
+  }
   container.appendChild(row);
 }
 
@@ -6155,7 +6261,7 @@ function buildOverviewCsvLines(item, preview) {
     ["layout", "rows=Y pixels; columns=X pixels; zero-based source array order; no axis flip"],
     ["processing", "calibrated source values; no flattening, resampling or contrast clipping"],
     ["missing_values", "empty cell"],
-    ["viewer", "0.8.0"],
+    ["viewer", "0.9.0"],
   ];
   // Unquoted # at line start allows pandas.read_csv(..., comment='#', index_col=0).
   const lines = metadata.map(([key, ...values]) => `# ${key},${values.map((value) => cell(String(value).replace(/[\r\n]+/g, " "))).join(",")}`);
@@ -6236,7 +6342,8 @@ function createMarkerExportCanvas() {
   const selectedOrder = getActiveSpectrumRecords(getSelectedRun()).filter((item) => item.position).map((item) => item.path);
   const selectedIndex = new Map(selectedOrder.map((path, index) => [path, index]));
   const selectedColors = getPlotColors(selectedOrder.length);
-  const positioned = getSelectedRun()?.spectra.filter((item) => item.position) || [];
+  const positioned = curveRecords(getSelectedRun()).filter((item) => item.position);
+  const imageRect = fittedImageRect(preview.width, preview.height, cssWidth, cssHeight);
 
   ctx.save();
   ctx.textAlign = "center";
@@ -6244,8 +6351,9 @@ function createMarkerExportCanvas() {
   ctx.font = `${Math.max(9, Math.round(10 * Math.min(scaleX, scaleY)))}px system-ui, sans-serif`;
   for (const item of positioned) {
     const number = selectedIndex.has(item.path) ? selectedIndex.get(item.path) : -1;
-    const x = item.position.norm_x * cssWidth * scaleX;
-    const y = item.position.norm_y * cssHeight * scaleY;
+    const point = markerPointInImage(item.position, imageRect);
+    const x = point.x * scaleX;
+    const y = point.y * scaleY;
     const radius = 5 * Math.min(scaleX, scaleY);
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -6257,7 +6365,7 @@ function createMarkerExportCanvas() {
       ctx.strokeStyle = "rgba(8, 16, 24, 0.8)";
       ctx.stroke();
       ctx.fillStyle = "#081018";
-      ctx.fillText(String(number + 1), x, y);
+      ctx.fillText(String(item.plan_index ?? number + 1), x, y);
     } else {
       ctx.fillStyle = "rgba(255, 255, 255, 0.5)";
       ctx.fill();
@@ -7343,7 +7451,7 @@ function drawSimplePlot(canvas, bundles, xLabel = "Wavenumber (cm-1)", options =
     .map((bundle) => {
       const points = bundle.x
         .map((xValue, index) => [Number(xValue), Number(bundle.y[index])])
-        .filter(([xValue, yValue]) => Number.isFinite(xValue) && Number.isFinite(yValue))
+        .filter(([xValue, yValue]) => Number.isFinite(xValue) && (options.preserveGaps || Number.isFinite(yValue)))
         .sort((a, b) => a[0] - b[0]);
       return {
         label: bundle.label,
@@ -7351,7 +7459,7 @@ function drawSimplePlot(canvas, bundles, xLabel = "Wavenumber (cm-1)", options =
         y: points.map((point) => point[1]),
       };
     })
-    .filter((bundle) => bundle.x.length > 1 && bundle.y.length > 1);
+    .filter((bundle) => bundle.x.length > 1 && bundle.y.length > 1 && bundle.y.some(Number.isFinite));
   if (!preparedBundles.length) {
     ctx.fillStyle = uiColors.empty;
     ctx.font = "13px Menlo, Consolas, monospace";
@@ -7669,7 +7777,14 @@ async function renderMarkerImage(run, renderToken = state.viewRenderToken) {
     const scale = Math.min(availableWidth / sourceWidth, maxHeight / sourceHeight);
     const drawWidth = Math.max(220, Math.round(sourceWidth * scale));
     const drawHeight = Math.max(140, Math.round(sourceHeight * scale));
-    renderHeatmapToCanvas(canvas, processed, drawWidth, drawHeight, range.low, range.high);
+    const imageRect = renderHeatmapToCanvas(canvas, processed, drawWidth, drawHeight, range.low, range.high);
+    // Markers are normalized to the image, not its letterboxed canvas.
+    // Percentages keep the overlay aligned when CSS scales the canvas.
+    overlay.style.inset = "auto";
+    overlay.style.left = `${100 * imageRect.x / drawWidth}%`;
+    overlay.style.top = `${100 * imageRect.y / drawHeight}%`;
+    overlay.style.width = `${100 * imageRect.width / drawWidth}%`;
+    overlay.style.height = `${100 * imageRect.height / drawHeight}%`;
   } catch {
     state.currentMarkerPreview = null;
     state.currentMarkerImageRecord = null;
@@ -7679,7 +7794,9 @@ async function renderMarkerImage(run, renderToken = state.viewRenderToken) {
   }
 
   const selectedCount = getActiveSpectrumRecords(run).filter((item) => item.position).length;
-  els.markerSummary.textContent = `${imageRecord.display_name} • ${selectedCount} selected`;
+  const unmappedCount = curveRecords(run).filter((item) => !item.position).length;
+  els.markerSummary.textContent = `${imageRecord.display_name} • ${selectedCount} selected${unmappedCount ? ` • ${unmappedCount} without mapped position` : ""}`;
+  els.markerSummary.title = "Missing, invalid or outside-scan coordinates have no marker; their spectra remain available.";
 }
 
 async function renderSpectraPlot(run, renderToken = state.viewRenderToken, payloadMap = null) {
@@ -7746,7 +7863,7 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
         yValues = normalizeSeries(yValues);
       }
       if (!yValues.some(Number.isFinite)) continue;
-      const processed = { label: record.name, x: xValues, y: yValues.slice() };
+      const processed = { label: record.plan_path ? `${record.plan_label} / Point ${record.plan_index}` : record.name, x: xValues, y: yValues.slice() };
       bundles.push(processed);
       state.lastPlotExportBundles.push(processed);
     } catch (error) {
@@ -7761,14 +7878,18 @@ async function renderSpectraPlot(run, renderToken = state.viewRenderToken, paylo
       const entered = document.getElementById("curve-grid-step").value;
       const requested = entered === "" ? 0 : Number(entered);
       if (entered !== "" && (!Number.isFinite(requested) || requested <= 0)) throw new Error("Step must be positive, or blank for Auto.");
-      const aligned = alignTimeBundles(bundles, requested);
-      if (smoothTimeGrid() && (savgolWindow < 3 || savgolPoly >= (savgolWindow % 2 ? savgolWindow : savgolWindow + 1))) throw new Error("SavGol requires Window ≥ 3 and Poly < Window (even windows round up).");
+      const allPayloads = await getTextPayloadBatch(curveRecords(run).map(r=>r.path));
+      if (renderToken !== state.viewRenderToken) return;
+      const shift = Number(document.getElementById("curve-time-zero").value || 0);
+      const axes = [...allPayloads.values()].filter(p=>p.rows.length>1).map(p=>({x:p.rows.map(row=>row[p.x_index || 0]-(Number.isFinite(shift)?shift:0))}));
+      const aligned = alignTimeBundles(bundles, requested, axes);
+      if (smoothTimeGrid() && savgolPoly >= (savgolWindow % 2 ? savgolWindow : savgolWindow + 1)) throw new Error("SavGol Poly must be smaller than the effective odd Window.");
       bundles = aligned.bundles.map((bundle) => {
         let y = smoothTimeGrid() ? smoothFiniteTimeSegments(bundle.y, savgolWindow, savgolPoly) : bundle.y;
         if (normalize) y = normalizeSeries(y);
         return { ...bundle, y };
       });
-      gridStatus.textContent = `Δt ${aligned.step.toPrecision(6)} ps · ${aligned.count} points · duplicate mean · linear${smoothTimeGrid() ? " · SavGol (short valid segments unchanged)" : ""}`;
+      gridStatus.textContent = `Δt ${aligned.step.toPrecision(6)} ps · ${aligned.count} points · full set range${smoothTimeGrid() ? " · SavGol" : ""}`;
       state.lastPlotExportBundles = bundles;
     } catch (error) {
       clearPlot(error.message);
@@ -7823,9 +7944,10 @@ function renderDelaySamplingReport(payloads) {
 
 async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   syncCurveKind(run);
+  renderCurveSets(run);
   renderDelaySamplingReport(new Map());
   els.spectrumList.innerHTML = "";
-  if (!run || !run.spectra.length) {
+  if (!run || (!run.spectra.length && !run.delay_plans?.length)) {
     updateMarkerChannelOptions(run);
     const alternativeRun = state.summary?.runs.find((item) => item.spectrum_count > 0);
     els.spectraEmptyActions.classList.toggle("hidden", !alternativeRun);
@@ -7852,9 +7974,22 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   updateCheckAllButton(run);
   const regularSpectra = curveRecords(run).filter((item) => !isPowerSpectrumRecord(item));
   const powerSpectra = curveRecords(run).filter((item) => isPowerSpectrumRecord(item));
-  if (regularSpectra.length) {
+  const visiblePlans = activeCurveKind === "time_resolved"
+    ? (run.delay_plans || []).filter(p => !activeCurveSet || activeCurveSet === p.path) : [];
+  if (regularSpectra.length || visiblePlans.length) {
     appendSpectrumSectionTitle(els.spectrumList, activeCurveKind === "time_resolved" ? "Time-resolved curves" : activeCurveKind === "time_series" ? "Time traces (s)" : "Spectra");
-    for (const item of regularSpectra) appendSpectrumRow(els.spectrumList, item);
+    const groups = new Map();
+    for (const item of regularSpectra) {
+      const key = item.plan_path || "Individual files";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+    for (const [label, items] of groups) {
+      if (items[0].plan_path) continue;
+      if (visiblePlans.length) appendSpectrumSectionTitle(els.spectrumList, label);
+      for (const item of items) appendSpectrumRow(els.spectrumList, item);
+    }
+    for (const plan of visiblePlans) appendSpectrumPlan(els.spectrumList, run, plan, groups.get(plan.path) || []);
   }
   if (powerSpectra.length) {
     appendSpectrumSectionTitle(els.spectrumList, "Power Spectra");
@@ -7871,9 +8006,8 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
     els.referenceToggle.disabled = true;
     els.referenceSelect.disabled = true;
     els.referenceOffset.disabled = true;
-    els.savgolWindow.disabled = !smoothTimeGrid();
-    els.savgolPoly.disabled = !smoothTimeGrid();
-    document.getElementById("curve-grid-smooth").disabled = !usesCommonTimeGrid();
+    els.savgolWindow.disabled = !usesCommonTimeGrid();
+    els.savgolPoly.disabled = !usesCommonTimeGrid();
     document.getElementById("curve-grid-step").disabled = !usesCommonTimeGrid();
   }
   await renderMarkerImage(run, renderToken);
@@ -8441,6 +8575,19 @@ async function renderHyperExtraPlots() {
 
 async function renderHyperPanel(run, renderToken = state.viewRenderToken) {
   if (renderToken !== state.viewRenderToken) return;
+  const kind = document.getElementById("hyper-measurement-kind");
+  const runKey = `${state.summary?.dataset_dir}:${run?.id}`;
+  if (kind.dataset.runKey !== runKey) {
+    kind.dataset.runKey = runKey;
+    kind.value = run?.delay_plans?.length ? "delay" : "spectral";
+  }
+  kind.options[1].disabled = !run?.delay_plans?.length;
+  document.getElementById("spectral-hyper-layout").hidden = kind.value === "delay";
+  document.getElementById("delay-plan-panel").hidden = kind.value !== "delay";
+  if (kind.value === "delay") {
+    await renderDelayPlanPanel(run, renderToken);
+    return;
+  }
   const requestToken = state.hyperPanelRequestToken + 1;
   state.hyperPanelRequestToken = requestToken;
   els.hyperList.innerHTML = "";
@@ -8675,6 +8822,7 @@ async function renderAll() {
 }
 
 function bindEvents() {
+  document.getElementById("hyper-measurement-kind").addEventListener("change", () => renderAll());
   const flushOnExit = () => {
     void flushPersistentStateSave(true);
   };
@@ -9691,6 +9839,10 @@ function bindEvents() {
     hyperResizeTimer = setTimeout(async () => {
       const run = getSelectedRun();
       if (run && state.selectedTab === "hyper") {
+        if (document.getElementById("hyper-measurement-kind").value === "delay" && delayPlanView.redraw) {
+          delayPlanView.redraw();
+          return;
+        }
         await renderHyperPanel(run);
         return;
       }

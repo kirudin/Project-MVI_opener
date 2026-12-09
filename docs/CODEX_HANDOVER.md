@@ -1,5 +1,171 @@
 # Codex Handover (Project-MVI_opener)
 
+## v0.9.0 integration — 2026-12-09
+
+- User requested main merge/push and version bump after the Plan folding commit
+  `bf37657`. Release version is now 0.9.0 (UI/server/export metadata).
+- Portable directories are `mac_setup_v0.9.0` and `windows_setup_v0.9.0`;
+  `mac_setup_latest` points to the new macOS directory. Launchers, source/assets,
+  VERSION.txt, package readmes and Windows build script were updated together.
+  Older v0.8.0 references below describe historical steps.
+- Upstream main was fetched before integration; it contained the symlink-history
+  merge `da84994`, whose tree matches the previous `8ca81ed` base. Preserve that
+  history in the main merge rather than resetting the branch.
+- No measurement files are included. Windows EXE binaries, real Grid instrument
+  verification and GitHub release assets are outside this source/package update.
+- Release checks: 19 Python tests, five Node suites, JS syntax and diff checks
+  passed. Both renamed portable payloads were started independently on macOS;
+  HTTP server/UI report 0.9.0 and the Delay Plan asset loads. This does not verify
+  Windows execution. Source/assets match canonical files and the latest symlink
+  resolves to the new macOS payload.
+
+## Plan list folding and selection — 2026-12-09
+
+- Based on pushed `31521e4`, on `codex/delay-plan-hyperspectral`; these UI changes
+  are included in the user-requested branch commit/push. Main remains unmerged.
+- Spectra Plan groups use native details/summary with selected/total counts and
+  a per-Plan Check All / Uncheck All button. The button works while collapsed,
+  affects only its Plan, and does not toggle expansion. Collapse leaves selected
+  spectra, plot, markers and export unchanged. Open/closed state is held in memory
+  by dataset + run + manifest path, and survives redraws and set filtering.
+- Default expansion shows groups with selected curves (or the explicitly chosen
+  set). Empty Plans remain visible with disabled selection buttons, including
+  runs with no saved spectra. Regular non-Plan spectra retain the previous list.
+- Checked in Chrome with the actual reference data: 3-Plan selection isolation,
+  keyboard expand/collapse, selected counts, expansion across redraw, and a
+  7-Plan run containing 3 empty Plans. JS syntax / diff checks passed. Portable
+  frontend copies synchronized. Screenshot `/tmp/mvi-plan-folders.png` is local.
+
+## Delay defaults and set navigation — 2026-12-09 (follow-up)
+
+- Previous implementation is committed and pushed as `a6fbab9` on
+  `codex/delay-plan-hyperspectral`. This follow-up is recorded on the same
+  branch for the user-requested commit/push. Main remains unmerged.
+- Removed separate Apply SavGol switches from Spectra and Delay Plan views.
+  Both use Window/Poly (default 2/1, effective window 3; 0/1 turns smoothing off).
+  Advanced time shift / sample mode / manual step / diagnostics are collapsed.
+- `alignTimeBundles` now spans the union (minimum start, maximum end), with
+  explicit NaN guards outside each measured range. Auto step uses the widest
+  curve's median positive spacing and fits both union endpoints exactly. No
+  extrapolation, zero-fill, or smoothing across invalid gaps. Manual step stays
+  literal and may end just below the maximum time. Million-value grid cap remains.
+- Spectra passes all curves in the chosen set as axis references, so checkbox
+  changes preserve the grid. Delay Plans use all eligible Plan curves as axis
+  references, including when viewing one shape. Plot/CSV share processed arrays.
+- Spectra's Measurement set selector lists all Plans (including failed/empty
+  ones), saved/total and status; individual files remain separate. View Plan and
+  Compare in Spectra preserve set identity. Plan point numbers now remain stable
+  on image markers and PNG after deselection. Curve CSV labels identify Plan +
+  point to distinguish duplicate filenames across Plans. Set preference is local
+  to the active run view; it is not a durable saved workspace setting.
+- Real archive contains 14 Plans: sample10024=3, sample10026=7, sample10027=1,
+  sample10030=1, sample10032=2; 9 done, 4 error, 1 stopped; 29 saved curves.
+- Validation: five Node suites; two Chrome workflows (existing Plan/Grid export
+  flow and new `tests/delay_defaults.browser.cjs`). Tests cover -10..20 plus
+  -50..300 ps => -50..300 union with missing tails, disjoint supports, fixed set
+  axes after deselection, default smoothing/no extra checkbox, marker numbers,
+  Plan navigation and 1440/1024 layout. Backend unchanged in this follow-up.
+- Frontend/cache tags and both portable source trees synchronized. Current
+  local preview remains port 8128 (actual data), 8129 (synthetic Grid).
+  Screenshots: `/tmp/delay-spectra-defaults.png`, `/tmp/afm-delay-browser/`.
+
+## Delay Plans — 2026-12-09 (local development)
+
+- Branch `codex/delay-plan-hyperspectral`, created from the working tree of
+  `codex/spectrum-marker-coordinates`. Earlier uncommitted marker fixes are
+  preserved here and included in the branch commit requested by the user.
+  Main merge, push and release/version changes remain pending.
+- `delay_plans.py` adapts schema 2 `plan.json`: `measurements[index]` and relative
+  `spectrum_file` are authoritative; stored absolute Windows paths are provenance
+  only. Source basename comes from `scan_file` / `source`. Discovery covers the
+  opened directory and immediate child Plan directories. Malformed manifests
+  report `plan_issues` without discarding other runs. Missing files and incomplete
+  measurements stay represented. Manifest mtime invalidates summary cache.
+- `GET /api/delay-plan?path=<relative plan.json>` returns geometry, shape groups,
+  every planned point, status/readback/target, and parsed saved curve payloads.
+  Path escapes and duplicate file/index mappings are rejected/reported. Summary
+  exposes `run.delay_plans`, includes their saved curves in `spectra`, and counts
+  Grid shapes in `hyperspectral_count`; optical `.int` records are unchanged.
+- Marker position uses calibrated Plan XY readback in um, center subtraction,
+  inverse scan rotation and screen-Y inversion. Target positions remain separate.
+  Grid cells use the validated shape's image coordinates, undo serpentine ordering
+  and handle reversed corners. Disagreeing shapes/targets disable grid mapping
+  while retaining available individual curves.
+- `viewer_static/delay_plan.js` provides the Delay/TR workspace inside
+  Hyperspectral. It uses the existing `alignTimeBundles` and segmented SavGol
+  helpers. Selected curves, grid cells, line heatmap and CSV share processed data.
+  Incomplete curves default off; no spatial interpolation or extrapolation.
+  Time intervals intersect over usable curves in the chosen shape (not only the
+  checked subset); changing shape can change the common time grid. Original TXT
+  samples remain intact and available through Spectra. Phase values are processed
+  numerically as recorded, without phase unwrapping or assumed angle units.
+- Curves CSV has `time_ps` plus selected point columns; Grid slice CSV has Y rows
+  and X columns. Comment headers preserve paths, target/readback coordinates,
+  shape/grid indices, acquisition status, geometry and effective processing.
+  Missing values export as empty cells. PNG preserves canvas aspect ratios.
+- Negative delaySign is inferred only for the existing position-to-delay
+  diagnostic when the TXT header lacks a sign. Recorded Delay is never rewritten.
+- Local private fixtures: `test_data/261207_WSe2_MoOCl2_angle_2` (copied from the
+  user ZIP), 32 image runs, 14 Plans, 29 saved Plan curves; no real Grid in this
+  archive. Synthetic Grid fixture is `test_data/delay_grid_synthetic`, generated
+  by `tests/test_delay_plans.py:write_fixture`. All `test_data/` is Git-ignored.
+- Validation: 19 Python tests (including old PiFM/hyperspectral/export/marker
+  regressions); five Node suites; Chrome browser checks at 1440/1024 widths for
+  synthetic Grid and actual Line, channel selection retained on resize, curve
+  selection, missing cells, delay slider, smoothing, CSV downloads reread and PNG.
+  Windows runtime and a real Grid acquisition remain unverified. ROI averaging,
+  grid line extraction, phase unwrap, and arbitrary nested folder search are not
+  part of this first implementation. UI Plan preferences are in-memory only.
+- Both v0.8.0 portable trees include synchronized backend, `delay_plans.py`,
+  frontend and `delay_plan.js`; compiled executables were not rebuilt.
+- Preview servers: 8128 = actual example, 8129 = synthetic Grid. Browser artifacts
+  are local under `/tmp/afm-delay-browser` (not distributed).
+
+Validation commands from the project root:
+
+```sh
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+node tests/test_delay_plan_view.cjs
+node tests/test_time_grid.cjs
+node tests/test_curve_export.cjs
+node tests/test_marker_geometry.cjs
+node tests/test_overview_export.cjs
+```
+
+Browser check: install Playwright in a temporary tools folder, generate the
+synthetic fixture with `write_fixture(Path('test_data/delay_grid_synthetic'))`,
+and run the viewer against it on port 8129. Run `tests/delay_plan.browser.cjs`
+with `PLAYWRIGHT_MODULE` pointing to that Playwright installation; optionally
+set `CHROME_PATH` to an installed Chrome and `AFM_TEST_REAL_URL` to port 8128.
+`AFM_TEST_URL` and `AFM_TEST_OUTPUT` override synthetic URL and artifact folder.
+Start a dataset-specific viewer with:
+
+```sh
+python3 -c 'from pathlib import Path; import viewer_server as v; v.set_data_dir(Path("test_data/delay_grid_synthetic").resolve()); v.main()' --port 8129
+```
+
+## Marker correction — 2026-12-08 (local branch)
+
+- Branch `codex/spectrum-marker-coordinates`; no commit/merge/push yet.
+- Actual `test_data/260318_PtSe2_hBN` audit: at Angle=328 degrees, 583
+  adjacent GridX pairs agree with the recorded direction within 2e-11 degrees.
+  Subtracting xCenter/yCenter and rotating by -Angle places 599/600 recorded
+  positions inside the scan; +Angle gives 103/600, omitting center gives 0/600.
+  This supports keeping the existing inverse rotation and center subtraction;
+  it is not independent physical registration of each point to an image feature.
+- Fixed the actual display defect: marker overlays now cover the fitted image
+  rectangle, excluding canvas padding. Images are neither rotated nor flipped.
+  PNG exports use the same rectangle and the active measurement kind.
+- Missing/nonfinite coordinates are no longer treated as (0,0). Outside-scan
+  positions are no longer clamped to an edge. Spectra remain available; the map
+  reports how many curves have no mapped position. Raw measurements are unchanged.
+- Canonical frontend/backend synchronized to both v0.8.0 package trees.
+- Verification: 11 Python tests passed, including actual rotated grids; JS
+  geometry tests cover wide/tall images, scale and the actual PNG export function.
+  HTTP summary for the 328-degree run PtSe2_hBN0013 returns 82 valid markers.
+  Browser interaction and Windows runtime were not tested (browser tool unavailable).
+  Local test server: http://127.0.0.1:8127/ using the PtSe2 fixture folder.
+
 ## Latest integration — 2026-12-08
 
 - Overview export commit `744b3f0`, based on released v0.8.0, merged into `main`

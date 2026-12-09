@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AFM Quick Viewer</title>
-    <link rel="stylesheet" href="/styles.css?v=145" />
+    <link rel="stylesheet" href="/styles.css?v=147" />
   </head>
   <body>
     <div class="app-shell">
@@ -15,10 +15,10 @@
               <p class="eyebrow">AFM Navigator</p>
               <h1>Quick Viewer</h1>
               <p class="brand-signature">
-                <span class="brand-version">v0.8.0</span>
+                <span class="brand-version">v0.9.0</span>
                 <span class="brand-author">HJWoo</span>
                 <span class="brand-contact">hjwoo.aron@gmail.com</span>
-                <span class="brand-updated">Updated Sep 28, 2026</span>
+                <span class="brand-updated">Updated Dec 9, 2026</span>
               </p>
             </div>
             <button id="sidebar-toggle" class="icon-button" title="Collapse or expand Quick Viewer">+</button>
@@ -347,14 +347,21 @@
           </div>
 
           <p id="curve-kind-note" class="muted"></p>
-          <div id="curve-time-controls" class="toolbar-group" hidden><label for="curve-time-zero">Time-zero shift (ps)</label><input id="curve-time-zero" type="number" value="0" step="any" /><span class="muted">Displayed delay = recorded delay − shift</span></div>
-          <div id="curve-grid-controls" class="toolbar-group" hidden>
+          <div id="curve-set-controls" class="curve-set-toolbar" hidden>
+            <label for="curve-set">Measurement set</label><select id="curve-set"></select>
+            <span id="curve-set-info" class="muted"></span>
+            <button id="curve-open-plan" class="action-button compact-action" type="button">View Plan ↗</button>
+          </div>
+          <details id="curve-grid-controls" class="curve-time-settings" hidden><summary>Time settings</summary>
+          <div class="curve-time-fields">
+          <div id="curve-time-controls" hidden><label for="curve-time-zero">Time-zero shift (ps)</label><input id="curve-time-zero" type="number" value="0" step="any" /></div>
             <label>Time samples <select id="curve-grid-mode"><option value="aligned">Common grid (linear)</option><option value="raw">Original samples</option></select></label>
             <label>Step (ps) <input id="curve-grid-step" type="number" min="0" step="any" placeholder="Auto" /></label>
-            <label><input id="curve-grid-smooth" type="checkbox" /> Apply SavGol</label>
-            <span id="curve-grid-status" class="muted" role="status"></span>
           </div>
+            <span id="curve-grid-status" class="muted" role="status"></span>
+            <p class="muted">Full set time range · unmeasured intervals stay empty · Window 0 or 1 turns SavGol off.</p>
           <details id="delay-sampling-report" class="panel" hidden><summary></summary><div></div></details>
+          </details>
           <div class="spectra-layout">
             <aside class="control-panel panel">
               <div class="control-group">
@@ -533,9 +540,10 @@
         <section id="tab-hyper" class="tab-panel">
           <div class="section-head">
             <h3>Hyperspectral</h3>
+            <label>Measurement <select id="hyper-measurement-kind"><option value="spectral">Wavenumber</option><option value="delay">Delay / TR Plan</option></select></label>
           </div>
-
-          <div class="hyper-layout">
+          <div id="delay-plan-panel" hidden></div>
+          <div class="hyper-layout" id="spectral-hyper-layout">
             <aside class="control-panel panel">
               <div id="hyper-list" class="spectrum-list empty">No run selected.</div>
               <div class="control-group inline">
@@ -765,6 +773,7 @@
       <div id="gallery-lightbox-image" class="preview-stage"><div class="preview-media"></div></div>
       <footer class="gallery-lightbox-footer"><button id="gallery-lightbox-prev" class="action-button">← Previous</button><span id="gallery-lightbox-position" class="muted"></span><button id="gallery-lightbox-next" class="action-button">Next →</button><button id="gallery-lightbox-overview" class="action-button">Open Overview ↗</button></footer>
     </dialog>
-    <script src="/app.js?v=209"></script>
+    <script src="/delay_plan.js?v=212"></script>
+    <script src="/app.js?v=214"></script>
   </body>
 </html>
