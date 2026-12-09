@@ -7,9 +7,15 @@ Current release: `v0.9.0`
 ## Delay / TR Plans
 
 Open the extracted acquisition folder with **Browse Folder**. Delaylim v2
-`plan.json` files immediately below that folder connect saved curves to the
-source image, even after moving the data from Windows. A Plan folder can also
+`plan.json` files immediately below that folder and legacy `<scan>_plan-*.json`
+files beside the measurements connect saved curves to the source image, even
+after moving the data from Windows. A Plan folder can also
 be opened by itself; without the source image it shows the recorded scan frame.
+Legacy connections use `measurements[].saved.filename`; version 2 uses
+`measurements[].spectrum_file`. Absolute historical save paths are not followed.
+AFM spectra use the source image's `AFMSpectrumDesc` file references when unique,
+including files named simply `afmspectrum0000.txt`. Axis headers determine
+Spectrum, Time (s), or Time-resolved (ps), independently of the file name.
 
 - **Spectra:** choose a measurement set (all sets, individual files or a Plan),
   with calibrated readback markers and incomplete / sampling-shortfall labels.
@@ -36,7 +42,8 @@ be opened by itself; without the source image it shows the recorded scan frame.
   **Slice CSV:** Y-row/X-column grid matrix with delay, coordinates, source and
   processing metadata in `#` comment lines. PNG uses the displayed processing.
 
-Local validation: 14 real Point/Line Plans (29 saved curves), plus a synthetic
+Local validation: 17 real Point/Line Plans (32 saved curves), including three
+legacy Plans previously misclassified as individual files, plus a synthetic
 rotated, serpentine Grid with missing and incomplete measurements. Real Grid
 acquisition and Windows execution remain unverified. No measurement data is
 included in Git or portable packages. See `docs/CODEX_HANDOVER.md` for checks.

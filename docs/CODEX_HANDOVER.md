@@ -1,5 +1,46 @@
 # Codex Handover (Project-MVI_opener)
 
+## Plan association correction — 2026-12-09
+
+- Branch `codex/plan-manifest-linking`, based on main `ecd2a07`. User requested
+  commit, push and Windows EXE rebuild; main merge has not been requested.
+- `.github/workflows/windows-package.yml` builds both EXEs on windows-latest
+  with Python 3.12 / PyInstaller 6.22.3 and publishes a 30-day portable artifact.
+  `scripts/smoke_windows_package.py` exercises the frozen server over HTTP using
+  synthetic mixed AFM / legacy / current Plan data and a Unicode directory.
+  The build BAT supports unattended CI and an explicit Python command; ordinary
+  double-click use still pauses. See the subsequent build record for execution
+  results; adding the workflow alone does not establish a successful rebuild.
+- Investigation corrected an earlier assumption: of sample10024's six files
+  reported as individual curves, three belong to legacy Plans. The reader only
+  discovered child `plan.json` (schema 2), ignoring root `<scan>_plan-*.json`
+  with no schema field and `measurements[].saved.filename` references.
+- `delay_plans.py` now reads both layouts, resolving paths relative to their
+  manifest, retaining per-Plan labels and rejecting absolute/escaping paths.
+  Old Windows `saved.path` values are never used to guess a local file. Legacy
+  row counts come from `saved.row_count`. No raw measurement files were changed.
+- The reference archive now yields 17 Plans / 32 saved curves (previously
+  14 / 29). sample10024 has 6 Plans / 12 Plan curves + 3 individual curves.
+  Earlier counts below reflect the incomplete adapter, not the entire archive.
+- An additional synthetic reproduction found that a bare `afmspectrum0000.txt`
+  was not attached to its image even when AFMSpectrumDesc explicitly referenced
+  it. Summary now prefers a unique declared dataset-relative AFM file owner;
+  VistaScanFile delay ownership and explicit Plan ownership still take precedence.
+  Headers, not filenames, choose wavelength, seconds or delay curve types.
+- Removed Open First Spectral Run HTML, listeners, state references and obsolete
+  empty-view directions. Empty runs remain selected. app.js asset query is 215.
+- Canonical backend and changed UI assets are synchronized to both portable
+  source packages and app_payload copies. Source updates do not update old EXEs.
+- Verification: 22 Python tests and five Node suites passed. New regressions
+  cover legacy/current mixed layouts, repeat-style and duplicate basenames with
+  different values, unsafe paths, and AFM wavelength/seconds alongside Plans.
+  Chrome verified six separate Plan groups, legacy Plan navigation, independent
+  measurement-type lists and removal of the empty-run shortcut. Browser work
+  used a temporary copy of the reference data with two synthetic AFM curves.
+- The user's Windows `point097_repeat001.txt` and its manifest have not been
+  supplied. These are reproduced association defects; exact Windows behavior
+  and any newer repeated-measurement schema remain unverified.
+
 ## v0.9.0 integration — 2026-12-09
 
 - All Delay Plan, defaults, folding/selection and v0.9.0 version commits are

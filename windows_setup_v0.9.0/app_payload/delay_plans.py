@@ -1,4 +1,4 @@
-"""Read-only Delaylim v2 Plan adapter. Paths are relative to the opened dataset."""
+"""Read-only Delaylim Plan adapter. Paths are relative to the opened dataset."""
 import json
 import math
 from pathlib import Path, PureWindowsPath
@@ -9,8 +9,11 @@ def basename(value):
 
 
 def manifests(root):
-    # Acquisition writes one Plan folder per source image, immediately below root.
-    return sorted(set(root.glob("*/plan.json")) | ({root / "plan.json"} if (root / "plan.json").is_file() else set()))
+    # Older acquisition stored <scan>_plan-<id>.json beside the curves. Version 2
+    # puts each manifest and its curves in a dedicated folder. Keep both sets.
+    candidates = set(root.glob("*/plan.json")) | set(root.glob("*_plan-*.json"))
+    candidates.add(root / "plan.json")
+    return sorted(path for path in candidates if path.is_file())
 
 
 def scan_geometry(geometry):
@@ -66,11 +69,14 @@ def shape_layout(shapes, geometry):
 
 def read_plan(path, root):
     path, root = path.resolve(), root.resolve()
-    if not path.is_relative_to(root) or path.name != "plan.json":
+    if not path.is_relative_to(root) or not (path.name == "plan.json" or path.match("*_plan-*.json")):
         raise ValueError("Plan must be inside the opened dataset")
     doc = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(doc, dict) or doc.get("schema_version") != 2:
-        raise ValueError("Unsupported Plan schema (expected 2)")
+    if not isinstance(doc, dict) or doc.get("schema_version") not in (None, 1, 2):
+        raise ValueError("Unsupported Plan schema (expected legacy or 2)")
+    legacy = doc.get("schema_version") in (None, 1)
+    if legacy and (not doc.get("scan_file") or not all(field in doc for field in ("geometry", "shapes", "positions", "measurements"))):
+        raise ValueError("Missing legacy Plan acquisition fields")
     geometry = doc.get("geometry") or {}
     for field in ("geometry", "source", "status"):
         if not isinstance(doc.get(field, {}), dict):
@@ -105,6 +111,11 @@ def read_plan(path, root):
         entry = measurements.get(i, {})
         relative, error = None, entry.get("error") or ""
         filename = entry.get("spectrum_file")
+        saved = entry.get("saved") if isinstance(entry.get("saved"), dict) else {}
+        if legacy and not filename:
+            # The saved absolute Windows path is historical. Only the recorded
+            # relative filename is portable; never guess by basename or index.
+            filename = saved.get("filename")
         if filename:
             candidate = (path.parent / str(filename).replace("\\", "/")).resolve()
             if PureWindowsPath(str(filename)).is_absolute() or not candidate.is_relative_to(path.parent) or candidate.suffix.lower() != ".txt":
@@ -127,12 +138,13 @@ def read_plan(path, root):
                        "target_position": image_position(target, geometry), "path": relative,
                        "incomplete": bool(entry.get("incomplete") or entry.get("stopped")),
                        "sampling_shortfall": bool(entry.get("sampling_shortfall")),
-                       "requested_points": entry.get("requested_points"), "actual_points": entry.get("actual_points"),
+                       "requested_points": entry.get("requested_points"),
+                       "actual_points": entry.get("actual_points", saved.get("row_count") if legacy else None),
                        "warning": entry.get("warning") or "", "error": error,
                        "status": "missing" if not relative else "incomplete" if entry.get("incomplete") or entry.get("stopped") else "saved"})
     source = doc.get("source") or {}
     source_name = basename(doc.get("scan_file") or source.get("recent_filename") or source.get("base"))
-    return {"path": path.relative_to(root).as_posix(), "label": path.parent.name,
+    return {"path": path.relative_to(root).as_posix(), "label": path.parent.name if path.name == "plan.json" else path.stem,
             "source_run": Path(source_name).stem or path.parent.name,
             "geometry": geometry, "groups": groups, "points": points, "channels": doc.get("channels") or [],
             "phase": (doc.get("status") or {}).get("phase", "unknown"), "issues": issues,

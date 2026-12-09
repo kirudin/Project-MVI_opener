@@ -11,25 +11,23 @@ if not exist "%CD%\app_payload\viewer_server.py" goto :payload_missing
 if not exist "%CD%\app_payload\viewer_static\index.html" goto :payload_missing
 
 echo [1/4] Checking PyInstaller...
-where py >nul 2>nul
-if %errorlevel%==0 (
-  py -m pip show pyinstaller >nul 2>nul
-  if %errorlevel% neq 0 (
-    echo PyInstaller is not installed. Installing now...
-    py -m pip install pyinstaller
-    if %errorlevel% neq 0 goto :install_failed
-  )
-  set PY_CMD=py
+if defined AFM_BUILD_PYTHON (
+  set "PY_CMD=%AFM_BUILD_PYTHON%"
 ) else (
-  where python >nul 2>nul
-  if %errorlevel% neq 0 goto :python_missing
-  python -m pip show pyinstaller >nul 2>nul
-  if %errorlevel% neq 0 (
-    echo PyInstaller is not installed. Installing now...
-    python -m pip install pyinstaller
-    if %errorlevel% neq 0 goto :install_failed
+  where py >nul 2>nul
+  if errorlevel 1 (
+    set PY_CMD=python
+  ) else (
+    set PY_CMD=py
   )
-  set PY_CMD=python
+)
+%PY_CMD% --version >nul 2>nul
+if errorlevel 1 goto :python_missing
+%PY_CMD% -m pip show pyinstaller >nul 2>nul
+if errorlevel 1 (
+  echo PyInstaller is not installed. Installing now...
+  %PY_CMD% -m pip install pyinstaller
+  if errorlevel 1 goto :install_failed
 )
 
 echo.
@@ -68,7 +66,7 @@ echo Final output:
 echo %OUT_DIR%
 echo.
 echo Keep the files inside %OUT_DIR% together.
-pause
+if not defined AFM_BUILD_NO_PAUSE pause
 endlocal
 exit /b 0
 
@@ -78,7 +76,7 @@ echo app_payload is incomplete.
 echo Expected:
 echo %CD%\app_payload\viewer_server.py
 echo %CD%\app_payload\viewer_static\index.html
-pause
+if not defined AFM_BUILD_NO_PAUSE pause
 endlocal
 exit /b 1
 
@@ -86,7 +84,7 @@ exit /b 1
 echo.
 echo Python was not found in PATH.
 echo Install Python 3 first, then run this file again.
-pause
+if not defined AFM_BUILD_NO_PAUSE pause
 endlocal
 exit /b 1
 
@@ -95,7 +93,7 @@ echo.
 echo Failed to install PyInstaller.
 echo Try installing manually:
 echo py -m pip install pyinstaller
-pause
+if not defined AFM_BUILD_NO_PAUSE pause
 endlocal
 exit /b 1
 
@@ -103,6 +101,6 @@ exit /b 1
 echo.
 echo Build failed.
 echo Review the messages above for details.
-pause
+if not defined AFM_BUILD_NO_PAUSE pause
 endlocal
 exit /b 1

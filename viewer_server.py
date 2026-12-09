@@ -1254,6 +1254,12 @@ def build_run_summary() -> dict:
         return result
     plans, plan_issues = delay_plans.discover(DATA_DIR)
     plan_points = {point["path"]: (plan, point) for plan in plans for point in plan["points"] if point["path"]}
+    # AFMSpectrumDesc declares the owner even when a file is simply named
+    # afmspectrum0000.txt. Match the dataset-relative path, never a Plan basename.
+    spectrum_owners: dict[str, set[str]] = {}
+    for source_run in metadata_run_ids():
+        for file_name in load_run_metadata(source_run).get("spectra", {}):
+            spectrum_owners.setdefault(file_name.replace("\\", "/"), set()).add(source_run)
     runs: dict[str, dict] = {}
     paths = set(DATA_DIR.iterdir()) | {DATA_DIR / relative for relative in plan_points}
     for path in sorted(paths):
@@ -1278,6 +1284,9 @@ def build_run_summary() -> dict:
         curve_meta, curve_headers = read_curve_header(path) if is_text_channel else ({}, [])
         axis_info = curve_axis(curve_headers)
         run_id = get_run_id(name)
+        owners = spectrum_owners.get(relative, set())
+        if len(owners) == 1:
+            run_id = next(iter(owners))
         linked_run = Path(delay_plans.basename(curve_meta.get("VistaScanFile", ""))).stem
         if axis_info["measurement_kind"] == "time_resolved" and linked_run:
             run_id = linked_run

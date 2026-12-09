@@ -32,6 +32,16 @@ If Python 3 is installed on Windows:
 
 ## Option 2: Build Portable EXE Package
 
+Prebuilt branch packages are available from successful **Windows portable
+package** runs in the repository's GitHub Actions tab. Download the artifact,
+extract the whole ZIP into a new folder, and run `run_windows.bat`. Keep both
+EXEs and `app_payload` together. `BUILD_INFO.txt` identifies the source commit.
+Artifacts expire after 30 days. Close an older viewer server before launching
+the new bundle so the browser does not connect to an old process on port 8123.
+
+The workflow builds on Windows and runs a synthetic mixed AFM/Plan loading
+check against the frozen server. No user measurements are included.
+
 Double-click:
 
 - `build_exe.bat`

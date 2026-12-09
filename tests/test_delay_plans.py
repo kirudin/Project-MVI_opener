@@ -84,6 +84,81 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(p['saved_count'],2)
         self.assertEqual(len(p['issues']),4)
 
+    def make_legacy_plan(self):
+        doc=json.loads(self.path.read_text())
+        doc.pop('schema_version')
+        for entry in doc['measurements']:
+            original=self.path.parent/entry.pop('spectrum_file')
+            name=f"point{entry['index']:03d}_repeat001.txt"
+            (self.root/name).write_bytes(original.read_bytes())
+            entry['saved']={'filename':name, 'path':f'D:\\old-location\\{name}',
+                            'row_count':entry.pop('actual_points')}
+        path=self.root/'synthetic_plan-legacy.json'
+        path.write_text(json.dumps(doc))
+        return path
+
+    def test_legacy_plan_and_folder_plan_keep_same_named_curves_separate(self):
+        legacy=self.make_legacy_plan()
+        # Same basename, different Plan path and signal: never match by basename.
+        doc=json.loads(self.path.read_text())
+        entry=doc['measurements'][0]
+        original=self.path.parent/entry['spectrum_file']
+        entry['spectrum_file']='point001_repeat001.txt'
+        original.rename(self.path.parent/entry['spectrum_file'])
+        self.path.write_text(json.dumps(doc))
+        curve=self.path.parent/entry['spectrum_file']
+        curve.write_text(curve.read_text().replace('0\t1000\t1\t1','0\t1000\t999\t1'))
+        individual=self.root/'individual.txt'
+        individual.write_bytes((self.root/'point001_repeat001.txt').read_bytes())
+        viewer.set_data_dir(self.root)
+        run=viewer.build_run_summary()['runs'][0]
+        self.assertEqual(len(run.get('delay_plans',[])),2)
+        self.assertEqual(len(run['spectra']),11)
+        self.assertEqual([r['path'] for r in run['spectra'] if not r.get('plan_path')],['individual.txt'])
+        records={r['path']:r for r in run['spectra']}
+        self.assertEqual(records['point001_repeat001.txt']['plan_path'],legacy.name)
+        self.assertEqual(records['synthetic_plan-1/point001_repeat001.txt']['plan_path'],'synthetic_plan-1/plan.json')
+        for path, expected in ((legacy,1),(self.path,999)):
+            payload=delay_plans.plan_payload(path,self.root,viewer.parse_text_table)
+            self.assertEqual(payload['points'][0]['data']['series'][0]['values'][0],expected)
+            self.assertEqual(payload['points'][0]['actual_points'],5)
+        self.assertEqual(delay_plans.read_plan(legacy,self.root)['label'],legacy.stem)
+
+    def test_legacy_plan_missing_and_unsafe_paths_are_not_guessed(self):
+        legacy=self.make_legacy_plan();doc=json.loads(legacy.read_text())
+        for entry, name in zip(doc['measurements'],('../outside.txt',r'C:\old\curve.txt','missing.txt')):
+            entry['saved']['filename']=name
+        legacy.write_text(json.dumps(doc))
+        plan=delay_plans.read_plan(legacy,self.root)
+        self.assertEqual(plan['saved_count'],2)
+        self.assertEqual(len(plan['issues']),3)
+        doc['schema_version']=99;legacy.write_text(json.dumps(doc))
+        self.assertRaises(ValueError,delay_plans.read_plan,legacy,self.root)
+
+    def test_afm_spectra_use_declared_owner_and_axis_alongside_plans(self):
+        self.make_legacy_plan()
+        # AFMSpectrumDesc, not a naming guess, declares the owning image.
+        (self.root/'synthetic.txt').write_text('XScanRange: 8\nYScanRange: 4\n'
+            'AFMSpectrumDescBegin\nFileName: afmspectrum0000.txt\nAFMSpectrumDescEnd\n'
+            'AFMSpectrumDescBegin\nFileName: afmspectrum0001.txt\nAFMSpectrumDescEnd\n')
+        (self.root/'afmspectrum0000.txt').write_text('#Wavenumber (1/cm)\tPiF (V)\tValid:PiF\n800\t0.1\t1\n810\t0.2\t1\n')
+        (self.root/'afmspectrum0001.txt').write_text('#s\tFM2 R (V)\n0\t0.3\n1\t0.4\n')
+        # Even a Plan curve named afmspectrum is delay data if its header says so.
+        doc=json.loads(self.path.read_text());entry=doc['measurements'][0]
+        (self.path.parent/entry['spectrum_file']).rename(self.path.parent/'afmspectrum0000.txt')
+        entry['spectrum_file']='afmspectrum0000.txt';self.path.write_text(json.dumps(doc))
+        viewer.set_data_dir(self.root)
+        summary=viewer.build_run_summary()
+        self.assertEqual(summary['run_count'],1)
+        run=summary['runs'][0];records={r['path']:r for r in run['spectra']}
+        self.assertEqual(len(run['delay_plans']),2)
+        self.assertEqual(records['afmspectrum0000.txt']['measurement_kind'],'spectrum')
+        self.assertEqual(records['afmspectrum0001.txt']['measurement_kind'],'time_series')
+        self.assertNotIn('plan_path',records['afmspectrum0000.txt'])
+        plan_curve=records['synthetic_plan-1/afmspectrum0000.txt']
+        self.assertEqual(plan_curve['measurement_kind'],'time_resolved')
+        self.assertEqual(plan_curve['plan_path'],'synthetic_plan-1/plan.json')
+
     def test_reverse_corner_grid_and_mixed_shapes(self):
         g=delay_plans.read_plan(self.path,self.root)['geometry']
         layout, groups=delay_plans.shape_layout([
@@ -120,8 +195,13 @@ class PlanTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]/'test_data/261207_WSe2_MoOCl2_angle_2'
         if not root.exists(): self.skipTest('Local research data not installed')
         plans, errors=delay_plans.discover(root)
-        self.assertEqual(len(plans),14);self.assertFalse(errors)
-        self.assertEqual(sum(p['saved_count'] for p in plans),29)
+        self.assertEqual(len(plans),17);self.assertFalse(errors)
+        self.assertEqual(sum(p['saved_count'] for p in plans),32)
+        viewer.set_data_dir(root)
+        run=next(r for r in viewer.build_run_summary()['runs'] if r['id']=='sample10024')
+        self.assertEqual(len(run['delay_plans']),6)
+        self.assertEqual(sum(bool(r.get('plan_path')) for r in run['spectra']),12)
+        self.assertEqual(sum(not r.get('plan_path') for r in run['spectra']),3)
         for plan in plans:
             self.assertFalse(plan['issues'])
             payload=delay_plans.plan_payload(root/plan['path'],root,viewer.parse_text_table)

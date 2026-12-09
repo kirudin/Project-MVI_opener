@@ -255,8 +255,6 @@ const els = {
   plotHeatmapNormalize: document.getElementById("plot-heatmap-normalize"),
   plotHeatmapRenderMode: document.getElementById("plot-heatmap-render-mode"),
   plotHeatmapTransposeButton: document.getElementById("plot-heatmap-transpose-button"),
-  spectraEmptyActions: document.getElementById("spectra-empty-actions"),
-  openSpectralRunButton: document.getElementById("open-spectral-run-button"),
   spectrumList: document.getElementById("spectrum-list"),
   markerView: document.getElementById("marker-view"),
   markerSummary: document.getElementById("marker-summary"),
@@ -7949,9 +7947,6 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
   els.spectrumList.innerHTML = "";
   if (!run || (!run.spectra.length && !run.delay_plans?.length)) {
     updateMarkerChannelOptions(run);
-    const alternativeRun = state.summary?.runs.find((item) => item.spectrum_count > 0);
-    els.spectraEmptyActions.classList.toggle("hidden", !alternativeRun);
-    els.openSpectralRunButton.disabled = !alternativeRun;
     setSpectraControlsDisabled(true);
     els.spectrumList.className = "spectrum-list empty";
     els.spectrumList.textContent = run
@@ -7961,13 +7956,12 @@ async function renderSpectraPanel(run, renderToken = state.viewRenderToken) {
     await renderMarkerImage(run, renderToken);
     clearPlot(
       run
-        ? `This run has no spectra. Use the button to open a run with spectra.`
+        ? `This run has no spectra. Current run: ${run.id}`
         : "No spectrum files found."
     );
     return;
   }
 
-  els.spectraEmptyActions.classList.add("hidden");
   setSpectraControlsDisabled(false);
   els.spectrumList.className = "spectrum-list compact-list";
   updateMarkerChannelOptions(run);
@@ -8696,8 +8690,6 @@ async function renderNoDatasetSelectedState(message = "No folders selected. Brow
 
   els.spectrumList.className = "spectrum-list empty";
   els.spectrumList.textContent = message;
-  els.spectraEmptyActions.classList.add("hidden");
-  els.openSpectralRunButton.disabled = true;
   setSpectraControlsDisabled(true);
   els.seriesSelect.innerHTML = `<option value="">No signal</option>`;
 
@@ -9248,12 +9240,6 @@ function bindEvents() {
   });
   els.markerExportCsvButton.addEventListener("click", async () => {
     await exportMarkerImageCsv(els.markerExportCsvButton);
-  });
-  els.openSpectralRunButton.addEventListener("click", () => {
-    const alternativeRun = state.summary?.runs.find((item) => item.spectrum_count > 0);
-    if (!alternativeRun) return;
-    selectRun(alternativeRun.id);
-    setTab("spectra");
   });
   els.markerChannelSelect.addEventListener("change", async () => {
     state.selectedMarkerImagePath = els.markerChannelSelect.value;
