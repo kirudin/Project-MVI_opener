@@ -23,7 +23,19 @@
   Screenshots/CSV: `/tmp/mvi-fd-*`. No raw user data is added to Git/packages.
 - Canonical and portable source/assets synchronized (app query 217). Native
   Windows frozen-server smoke coverage includes synthetic Z and Bias sweeps,
-  alongside optical and schema-3/legacy Plans. Updated build result follows.
+  alongside optical and schema-3/legacy Plans.
+- Feature committed/pushed as `95b61f8`. Native Windows build, source tests and
+  actual frozen-server synthetic tests all passed:
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48238674582
+  Latest F–D-capable download (supersedes d4922a4):
+  https://github.com/kirudin/Project-MVI_opener/actions/runs/48238674582/artifacts/16253368585
+  Local Git-ignored copy: `outputs/AFMQuickViewer_Windows_v0.9.0_95b61f8.zip`,
+  20,034,906 bytes; SHA-256
+  `0185df3f658856d7a717e8c90a148ed014c7aeab4bfdc7cc3a5b025e426908cc`.
+  Download digest, executable headers, source revision and payload/source equality
+  verified (Windows line endings normalized); no user data/state in package.
+  Actual measured files were tested on macOS; interactive Windows use remains
+  user verification. Extract the complete new ZIP and run run_windows.bat.
 
 ## December 9 archive: actual schema-3 failure — 2026-12-09
 
